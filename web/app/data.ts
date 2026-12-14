@@ -1,0 +1,99 @@
+export type Part = {
+  sku: string;
+  name: string;
+  units: number;
+  price: number;
+  received: number;
+  billed: number | null;
+  bill_price: number | null;
+};
+export type Order = {
+  id: string;
+  supplier: string;
+  due: string;
+  status: string;
+  invoice: string | null;
+  lines: Part[];
+  receipts: { id: string; units: number; sku: string; created_at: string }[];
+  issues: string[];
+  variance: number | null;
+  ordered_value: number;
+  received_value: number;
+  billed_value: number;
+  reviewed_at: string | null;
+  created_at: string;
+  invoice_at: string | null;
+};
+export type Stock = {
+  sku: string;
+  name: string;
+  price: number;
+  received: number;
+  inbound: number;
+  value: number;
+};
+export type Design = {
+  model: string;
+  revision: string;
+  parts: { sku: string; units: number }[];
+};
+export type Workspace = {
+  orders: Order[];
+  stock: Stock[];
+  designs: Design[];
+  database: string;
+};
+export type Plan = {
+  capacity: number;
+  feasible: number;
+  parts: (Stock & {
+    required: number;
+    short: number;
+    per_unit: number;
+    to_buy: number;
+  })[];
+};
+
+export const money = (paise: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: paise % 100 ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(paise / 100);
+export const num = (n: number) => n.toLocaleString("en-IN");
+export const day = (s: string) =>
+  new Date(s.length === 10 ? s + "T12:00:00" : s).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+export const total = (o: Order, key: "units" | "received") =>
+  o.lines.reduce((s, l) => s + l[key], 0);
+export const remaining = (o: Order) => total(o, "units") - total(o, "received");
+export const orderKey = (s: string) => s.toUpperCase().trim();
+export const sum = (
+  orders: Order[],
+  key: "ordered_value" | "received_value" | "billed_value",
+) => orders.reduce((s, o) => s + o[key], 0);
+
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const r = await fetch(
+    "/api/" + path,
+    body === undefined
+      ? { cache: "no-store" }
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+  );
+  const data = await r.json();
+  if (!r.ok)
+    throw new Error(
+      Array.isArray(data.detail)
+        ? data.detail.map((e: { msg: string }) => e.msg).join(" ")
+        : data.detail || "Request failed",
+    );
+  return data;
+}

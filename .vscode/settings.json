@@ -1,0 +1,14 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+  "files.watcherExclude": {
+    "**/.runtime/**": true,
+    "**/web/out/**": true,
+    "**/web/.next/**": true
+  },
+  "files.exclude": {
+    ".runtime": true,
+    "**/__pycache__": true,
+    "web/out": true,
+    "web/.next": true
+  }
+}

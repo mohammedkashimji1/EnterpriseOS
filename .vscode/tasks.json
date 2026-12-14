@@ -1,0 +1,55 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "EnterpriseOS - Start dashboard",
+      "type": "shell",
+      "command": "cmd.exe /c Start-EnterpriseOS.cmd",
+      "problemMatcher": []
+    },
+    {
+      "label": "EnterpriseOS - Run tests",
+      "type": "process",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": [
+        "local.py",
+        "test"
+      ],
+      "problemMatcher": [],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "EnterpriseOS - Rebuild web",
+      "type": "shell",
+      "command": "npm.cmd --prefix web run build",
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "EnterpriseOS - Short delivery lesson",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "demo.py"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "EnterpriseOS - Full delivery lesson",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "demo.py",
+        "--received",
+        "1000"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}
