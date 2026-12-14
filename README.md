@@ -16,6 +16,12 @@ On the configured Windows machine, double-click **Start-EnterpriseOS.cmd**. The 
 
 These actions change the demo data. Restarting preserves your work. For a separate dataset, stop the app and run the SQLite command below if you normally use PostgreSQL.
 
+## Project guidelines
+
+Keep this repository private. Only the owner should have collaborator access. Get the owner's explicit approval before sharing the source or deploying a public preview.
+
+Use white and light grey surfaces, fine dividers, readable typography and restrained blue accents. Keep status colours subtle and pair them with descriptive text. Check changes on both the order table and the production planner.
+
 ## Development
 
 Tested with Python 3.13 and Node.js 22 on Windows x64. Open **EnterpriseOS.code-workspace** in VS Code. Run **Terminal → Run Task** for startup, web rebuilds or tests. The original [standalone lesson](docs/lesson-01.md) still works with Python alone.

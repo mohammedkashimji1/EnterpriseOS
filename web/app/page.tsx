@@ -535,6 +535,7 @@ export default function Page() {
           {views.map(([title, Icon], i) => (
             <button
               key={title}
+              aria-current={view === i ? "page" : undefined}
               className={view === i ? "active" : ""}
               onClick={() => go(i)}
             >
