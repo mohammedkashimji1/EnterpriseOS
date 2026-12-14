@@ -37,7 +37,21 @@ export type Design = {
   revision: string;
   parts: { sku: string; units: number }[];
 };
+export type User = {
+  login: string;
+  name: string;
+  role: string;
+  company: string;
+  org: string;
+  permissions: string[];
+  companies: { id: string; name: string }[];
+};
+let tenant = "";
+export function scope(user: User | null) {
+  tenant = user ? user.login + ":" + user.org : "";
+}
 export type Workspace = {
+  user: User;
   orders: Order[];
   stock: Stock[];
   designs: Design[];
@@ -78,17 +92,24 @@ export const sum = (
 ) => orders.reduce((s, o) => s + o[key], 0);
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (tenant && !path.startsWith("auth/")) headers["X-Workspace"] = tenant;
   const r = await fetch(
     "/api/" + path,
     body === undefined
-      ? { cache: "no-store" }
+      ? { cache: "no-store", headers }
       : {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...headers, "Content-Type": "application/json" },
           body: JSON.stringify(body),
         },
   );
   const data = await r.json();
+  if (
+    (r.status === 401 && !path.startsWith("auth/")) ||
+    data.detail === "Your active workspace changed. Reload this tab."
+  )
+    window.dispatchEvent(new Event("session-ended"));
   if (!r.ok)
     throw new Error(
       Array.isArray(data.detail)

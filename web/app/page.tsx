@@ -25,10 +25,15 @@ import {
   Truck,
   RefreshCw,
   Building2,
+  BookOpen,
+  Users,
+  Settings,
+  LogOut,
 } from "lucide-react";
 import {
   api,
   type Workspace,
+  type User,
   type Order,
   type Plan,
   money,
@@ -40,6 +45,8 @@ import {
 } from "./data";
 import { NewDocument, RecordForm } from "./forms";
 
+import { Gate, Account, Team, roles } from "./access";
+import { Ledger } from "./ledger";
 const views = [
   [
     "Purchase orders",
@@ -58,6 +65,17 @@ const views = [
     ReceiptText,
     "Compare each supplier invoice with its order and receipts.",
   ],
+  [
+    "Purchase journal",
+    BookOpen,
+    "Post approved invoices and review both sides of each entry.",
+  ],
+  [
+    "Employees",
+    Users,
+    "Manage employee roles, activation codes and access history.",
+  ],
+  ["Workspace", Settings, "Manage your company and account."],
 ] as const;
 type Mode = "order" | "design" | "detail" | "bill" | "receive" | "approve";
 const filters = [
@@ -111,7 +129,17 @@ function Dialog({
   );
 }
 
-function Detail({ o, open }: { o: Order; open: (m: Mode) => void }) {
+function Detail({
+  o,
+  open,
+  finance,
+  receive,
+}: {
+  o: Order;
+  open: (m: Mode) => void;
+  finance: boolean;
+  receive: boolean;
+}) {
   return (
     <>
       <div className="split">
@@ -138,7 +166,7 @@ function Detail({ o, open }: { o: Order; open: (m: Mode) => void }) {
               <th>Component</th>
               <th>Ordered</th>
               <th>Received</th>
-              <th>Billed</th>
+              {finance && <th>Billed</th>}
             </tr>
           </thead>
           <tbody>
@@ -150,38 +178,42 @@ function Detail({ o, open }: { o: Order; open: (m: Mode) => void }) {
                 </td>
                 <td>
                   {num(l.units)}
-                  <small>{money(l.price)} each</small>
+                  {finance && <small>{money(l.price)} each</small>}
                 </td>
                 <td>{num(l.received)}</td>
-                <td>
-                  {l.billed ?? "—"}
-                  <small>
-                    {l.bill_price ? money(l.bill_price) + " each" : ""}
-                  </small>
-                </td>
+                {finance && (
+                  <td>
+                    {l.billed ?? "—"}
+                    <small>
+                      {l.bill_price ? money(l.bill_price) + " each" : ""}
+                    </small>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="ledger">
-        <div>
-          Purchase order <b>{money(o.ordered_value)}</b>
+      {finance && (
+        <div className="ledger">
+          <div>
+            Purchase order <b>{money(o.ordered_value)}</b>
+          </div>
+          <div>
+            Received value <b>{money(o.received_value)}</b>
+          </div>
+          {o.invoice && (
+            <>
+              <div>
+                {o.invoice} <b>{money(o.billed_value)}</b>
+              </div>
+              <div>
+                Invoice minus received <b>{money(o.variance!)}</b>
+              </div>
+            </>
+          )}
         </div>
-        <div>
-          Received value <b>{money(o.received_value)}</b>
-        </div>
-        {o.invoice && (
-          <>
-            <div>
-              {o.invoice} <b>{money(o.billed_value)}</b>
-            </div>
-            <div>
-              Invoice minus received <b>{money(o.variance!)}</b>
-            </div>
-          </>
-        )}
-      </div>
+      )}
       <h3>Goods receipts</h3>
       {o.receipts.length ? (
         o.receipts.map((r) => (
@@ -200,15 +232,15 @@ function Detail({ o, open }: { o: Order; open: (m: Mode) => void }) {
         </p>
       )}
       <footer>
-        {!o.invoice && (
+        {finance && !o.invoice && (
           <button onClick={() => open("bill")}>Record invoice</button>
         )}
-        {remaining(o) > 0 && (
+        {receive && remaining(o) > 0 && (
           <button className="primary" onClick={() => open("receive")}>
             Record receipt
           </button>
         )}
-        {o.status === "Ready" && (
+        {finance && o.status === "Ready" && (
           <button className="primary" onClick={() => open("approve")}>
             Review invoice
           </button>
@@ -399,8 +431,35 @@ function exportCsv(orders: Order[]) {
 }
 
 export default function Page() {
+  return <Gate>{(user) => <Dashboard user={user} />}</Gate>;
+}
+function Dashboard({ user }: { user: User }) {
+  const can = (permission: string) => user.permissions.includes(permission);
+  const finance = can("finance");
+  const start =
+    ({ accountant: 4, engineer: 3, warehouse: 1 } as Record<string, number>)[
+      user.role
+    ] ?? 0;
+  const visibleTabs = [
+    finance,
+    can("receive"),
+    can("stock"),
+    can("design"),
+    finance,
+    finance,
+    can("manage"),
+    true,
+  ];
+  async function signOut() {
+    try {
+      await api("auth/logout", {});
+      location.reload();
+    } catch {
+      setError("Could not sign out. Try again.");
+    }
+  }
   const [data, setData] = useState<Workspace>(),
-    [view, setView] = useState(0),
+    [view, setView] = useState(start),
     [filter, setFilter] = useState(0);
   const [search, setSearch] = useState(""),
     [selected, setSelected] = useState(""),
@@ -528,34 +587,54 @@ export default function Page() {
         <div className="company">
           <Building2 />
           <div>
-            Aero Works<small>Manufacturing demo</small>
+            {user.company}
+            <small>{roles[user.role]}</small>
           </div>
         </div>
         <nav>
-          {views.map(([title, Icon], i) => (
-            <button
-              key={title}
-              aria-current={view === i ? "page" : undefined}
-              className={view === i ? "active" : ""}
-              onClick={() => go(i)}
-            >
-              <Icon />
-              {title}
-              {i === 4 && held.length > 0 && <em>{held.length}</em>}
-            </button>
-          ))}
+          {views.map(
+            ([title, Icon], i) =>
+              visibleTabs[i] && (
+                <button
+                  key={title}
+                  aria-current={view === i ? "page" : undefined}
+                  className={view === i ? "active" : ""}
+                  onClick={() => go(i)}
+                >
+                  <Icon />
+                  {title}
+                  {i === 4 && held.length > 0 && <em>{held.length}</em>}
+                </button>
+              ),
+          )}
         </nav>
         <div className="identity">
-          <b>MK</b>
+          <b>
+            {user.name
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((n) => n[0])
+              .join("")
+              .toUpperCase()}
+          </b>
           <div>
-            Mohammed Kashimji<small>Local workspace</small>
+            {user.name}
+            <small>@{user.login}</small>
           </div>
+          <button
+            className="icon"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={signOut}
+          >
+            <LogOut />
+          </button>
         </div>
       </aside>
       <main>
         <header className="bar">
           <span>
-            Operations <ChevronRight /> <b>{views[view][0]}</b>
+            {user.company} <ChevronRight /> <b>{views[view][0]}</b>
           </span>
           <div>
             <small>
@@ -571,10 +650,14 @@ export default function Page() {
           <div className="title">
             <div>
               <h1>{views[view][0]}</h1>
-              <p>{views[view][2]}</p>
+              <p>
+                {view === 2 && !finance
+                  ? "Track received stock and incoming parts."
+                  : views[view][2]}
+              </p>
             </div>
             <div className="actions">
-              {![2, 3].includes(view) && (
+              {finance && [0, 1, 4].includes(view) && (
                 <button
                   disabled={!result.length}
                   onClick={() => exportCsv(result)}
@@ -593,14 +676,33 @@ export default function Page() {
                   New revision
                 </button>
               ) : (
-                <button className="primary" onClick={() => show("order")}>
-                  <Plus />
-                  New order
-                </button>
+                can("buy") &&
+                view < 5 && (
+                  <button className="primary" onClick={() => show("order")}>
+                    <Plus />
+                    New order
+                  </button>
+                )
               )}
             </div>
           </div>
           {!modal && error && <p role="alert">{error}</p>}
+          {view === 1 && (
+            <section className="stats finance">
+              <article>
+                <span>Open deliveries</span>
+                <b>{inbound.length}</b>
+              </article>
+              <article>
+                <span>Units outstanding</span>
+                <b>{num(inbound.reduce((s, o) => s + remaining(o), 0))}</b>
+              </article>
+              <article>
+                <span>Components tracked</span>
+                <b>{stock.length}</b>
+              </article>
+            </section>
+          )}
           {view === 0 && (
             <section className="stats">
               <article>
@@ -662,7 +764,13 @@ export default function Page() {
               ))}
             </section>
           )}
-          {view === 3 ? (
+          {view === 7 ? (
+            <Account user={user} />
+          ) : view === 6 ? (
+            <Team user={user} />
+          ) : view === 5 ? (
+            <Ledger orders={orders} />
+          ) : view === 3 ? (
             <Planner data={data} />
           ) : (
             <section className="panel">
@@ -681,7 +789,7 @@ export default function Page() {
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </label>
-                {view !== 2 && (
+                {finance && view !== 2 && (
                   <select
                     aria-label="Invoice status"
                     value={filter}
@@ -707,7 +815,7 @@ export default function Page() {
                           "SKU",
                           "In stock",
                           "Incoming",
-                          "Received value",
+                          ...(finance ? ["Received value"] : []),
                         ].map((t) => (
                           <th key={t}>{t}</th>
                         ))}
@@ -720,7 +828,7 @@ export default function Page() {
                           <td>{s.sku}</td>
                           <td>{num(s.received)}</td>
                           <td>{num(s.inbound)}</td>
-                          <td>{money(s.value)}</td>
+                          {finance && <td>{money(s.value)}</td>}
                         </tr>
                       ))}
                     </tbody>
@@ -734,8 +842,12 @@ export default function Page() {
                           "Supplier / part",
                           "Due date",
                           "Received",
-                          view === 4 ? "Variance" : "Order value",
-                          "Invoice status",
+                          ...(finance
+                            ? [
+                                view === 4 ? "Variance" : "Order value",
+                                "Invoice status",
+                              ]
+                            : ["Outstanding", "Delivery"]),
                           "",
                         ].map((t) => (
                           <th key={t}>{t}</th>
@@ -782,7 +894,11 @@ export default function Page() {
                             />
                           </td>
                           <td>
-                            {money(view === 4 ? o.variance! : o.ordered_value)}
+                            {finance
+                              ? money(
+                                  view === 4 ? o.variance! : o.ordered_value,
+                                )
+                              : num(remaining(o))}
                           </td>
                           <td>
                             <Status s={o.status} />
@@ -814,17 +930,21 @@ export default function Page() {
                 {view === 2
                   ? stock.length + " components"
                   : result.length + " of " + visible.length + " orders"}
-                <span>INR · Excludes tax and freight</span>
+                <span>
+                  {finance
+                    ? "INR · Excludes tax and freight"
+                    : "Quantities in units"}
+                </span>
               </div>
             </section>
           )}
           {view === 4 && (
             <p className="hint">
-              Review decisions are recorded locally. They do not initiate
-              payments or post journal entries.
+              Approved invoices appear in the purchase journal for separate
+              posting. No payments are sent.
             </p>
           )}
-          {view === 0 && data.designs.length > 0 && (
+          {view === 0 && can("design") && data.designs.length > 0 && (
             <button className="link jump" onClick={() => go(3)}>
               Check production capacity <ArrowRight />
             </button>
@@ -847,7 +967,14 @@ export default function Page() {
                 save={save}
               />
             )}
-            {order && modal === "detail" && <Detail o={order} open={show} />}
+            {order && modal === "detail" && (
+              <Detail
+                o={order}
+                open={show}
+                finance={finance}
+                receive={can("receive")}
+              />
+            )}
             {order && (modal === "bill" || modal === "receive") && (
               <RecordForm order={order} bill={modal === "bill"} save={save} />
             )}

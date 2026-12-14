@@ -9,7 +9,7 @@ from .service import add_document, create_bom, create_order, review, run
 def seed(c):
     if c.dialect.name == "postgresql":
         run(c, "SELECT pg_advisory_xact_lock(7152028)")
-    if run(c, "SELECT 1 FROM orders LIMIT 1").first():
+    if run(c, "SELECT 1 FROM org_orders WHERE org=:org LIMIT 1").first():
         return
     examples = [
         (

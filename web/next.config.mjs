@@ -1,6 +1,8 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+process.env.NEXT_TELEMETRY_DISABLED = "1";
+
 export default {
   output: "export",
   devIndicators: false,

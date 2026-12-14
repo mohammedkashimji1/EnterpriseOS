@@ -5,6 +5,8 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, event, text
 
+from .schema import ACCESS
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "data" / "enterpriseos.db"
 
@@ -47,7 +49,8 @@ MIGRATIONS = [
             model VARCHAR(80), revision VARCHAR(32), sku VARCHAR(32) REFERENCES products(sku),
             units INTEGER NOT NULL CHECK(units > 0), PRIMARY KEY(model,revision,sku))""",
         "CREATE INDEX receipt_lookup ON receipt_lines(order_id, sku)",
-    ]
+    ],
+    ACCESS,
 ]
 
 

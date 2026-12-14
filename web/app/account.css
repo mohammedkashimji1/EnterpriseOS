@@ -1,0 +1,197 @@
+/* Authentication, access settings and the journal share the operational palette. */
+.gate {
+  display: grid;
+  min-height: 100dvh;
+  align-items: center;
+  justify-items: center;
+  background: #f7f8fa;
+  padding: 26px 18px;
+}
+.entry {
+  width: min(435px, 100%);
+}
+.entry .logo {
+  padding: 0;
+  height: auto;
+  margin-bottom: 24px;
+  justify-content: center;
+}
+.entry .panel {
+  padding: 30px 32px;
+  box-shadow: 0 5px 22px #25374b06;
+}
+.entry .panel > p {
+  line-height: 1.6;
+}
+.entry h1 {
+  font-size: 25px;
+  letter-spacing: -0.6px;
+}
+.entry form {
+  margin-top: 24px;
+}
+.entry input {
+  height: 42px;
+  font-weight: 400;
+  font-size: 15px;
+}
+.entry .primary {
+  margin-top: 6px;
+  height: 42px;
+}
+.entry .link {
+  margin: 10px auto 0;
+  font-size: 13px;
+}
+.privacy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 20px;
+}
+.privacy svg {
+  width: 13px;
+  height: 13px;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.stack .stats {
+  margin: 0;
+}
+.stack [role="alert"],
+.stack .warning {
+  margin: 0;
+}
+.stack small {
+  font-weight: 400;
+  line-height: 1.5;
+}
+.inline {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.inline label {
+  flex: 1;
+  min-width: 125px;
+}
+.padded {
+  padding: 20px 22px;
+}
+.padded .inline {
+  margin-top: 16px;
+}
+.padded .hint {
+  margin: 12px 0 0;
+}
+.padded code {
+  display: block;
+  font-size: 16px;
+  letter-spacing: 0.3px;
+  overflow-wrap: anywhere;
+  margin: 8px 0 12px;
+}
+.padded .warning {
+  margin-top: 14px;
+}
+.settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.settings section {
+  padding: 22px;
+}
+.settings .stack > form {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.settings h2,
+.stack h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+}
+.settings h2 svg,
+.stack h2 svg {
+  color: var(--accent);
+}
+.settings [role="alert"] {
+  grid-column: 1/-1;
+}
+.company div,
+.identity div,
+.settings section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.identity b {
+  flex: none;
+}
+.identity button {
+  margin-left: auto;
+}
+.identity div {
+  flex: 1;
+}
+aside {
+  overflow-y: auto;
+}
+nav button {
+  font-size: 13px;
+}
+nav button:has(> svg.lucide-settings) {
+  border-top: 1px solid var(--line);
+  margin-top: 7px;
+}
+.tag.Open {
+  background: var(--light);
+  color: var(--accent);
+}
+.tag.Received {
+  background: #edf6f1;
+  color: #346a55;
+}
+@media (max-width: 980px) {
+  .settings {
+    grid-template-columns: 1fr;
+  }
+  .entry .panel {
+    padding: 22px;
+  }
+  .entry h1 {
+    font-size: 22px;
+  }
+  .inline button {
+    max-width: 100%;
+  }
+  .inline input {
+    min-width: 0;
+  }
+  .entry {
+    min-width: 0;
+  }
+  .settings .stack {
+    padding: 16px;
+  }
+}
+@media (max-width: 520px) {
+  .inline {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stack .actions {
+    flex-wrap: wrap;
+  }
+  .gate {
+    align-items: start;
+  }
+}

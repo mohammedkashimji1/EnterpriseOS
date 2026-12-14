@@ -57,3 +57,7 @@ class Invoice(Document):
 class Recipe(Document):
     # id identifies an immutable engineering revision within each product model.
     model: Name
+
+
+class Reversal(Model):
+    reason: Name

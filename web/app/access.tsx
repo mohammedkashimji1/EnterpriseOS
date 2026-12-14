@@ -1,0 +1,606 @@
+"use client";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  Layers,
+  ArrowRight,
+  LockKeyhole,
+  Building2,
+  Users,
+  KeyRound,
+  LogOut,
+  Plus,
+  ShieldCheck,
+} from "lucide-react";
+import { api, scope, type User } from "./data";
+
+export const roles: Record<string, string> = {
+  owner: "Owner",
+  admin: "Administrator",
+  warehouse: "Warehouse manager",
+  accountant: "Accountant",
+  engineer: "Product engineer",
+};
+const loginProps = {
+  required: true,
+  minLength: 3,
+  maxLength: 48,
+  pattern: "[A-Za-z0-9][A-Za-z0-9_.\\-]*",
+  title: "Use letters, numbers, dots, underscores or dashes",
+};
+const pass = {
+  required: true,
+  minLength: 12,
+  maxLength: 160,
+  type: "password",
+};
+const getFields = (form: HTMLFormElement) =>
+  Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
+const message = (err: unknown) =>
+  err instanceof Error ? err.message : "Something went wrong.";
+type Session = { setup: boolean; user: User | null };
+export function Gate({ children }: { children: (user: User) => ReactNode }) {
+  const [session, set] = useState<Session>(),
+    [error, fail] = useState(""),
+    [activate, toggle] = useState(false),
+    [busy, wait] = useState(false),
+    [key, setKey] = useState("");
+  const refresh = useCallback(async () => {
+    try {
+      const result = await api<Session>("auth/session");
+      scope(result.user);
+      set(result);
+    } catch (e) {
+      fail(message(e));
+    }
+  }, []);
+  useEffect(() => {
+    const hash = new URLSearchParams(location.hash.slice(1));
+    if (hash.has("setup")) {
+      setKey(hash.get("setup") || "");
+      history.replaceState(null, "", location.pathname);
+    }
+    void refresh();
+    const reset = () => {
+      scope(null);
+      set(undefined);
+      fail("");
+      void refresh();
+    };
+    window.addEventListener("session-ended", reset);
+    const visible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", visible);
+    const timer = setInterval(visible, 60000);
+    return () => {
+      window.removeEventListener("session-ended", reset);
+      document.removeEventListener("visibilitychange", visible);
+      clearInterval(timer);
+    };
+  }, [refresh]);
+  if (!session)
+    return (
+      <main className="empty">
+        {error ? (
+          <>
+            <p>{error}</p>
+            <button onClick={refresh}>Retry</button>
+          </>
+        ) : (
+          "Opening EnterpriseOS…"
+        )}
+      </main>
+    );
+  if (session.user)
+    return (
+      <div key={session.user.login + session.user.org + session.user.role}>
+        {children(session.user)}
+      </div>
+    );
+  const setup = session.setup,
+    create = activate || setup;
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    fail("");
+    wait(true);
+    const fields = getFields(e.currentTarget);
+    if (setup && key) fields.code = key;
+    try {
+      await api(
+        "auth/" + (setup ? "register" : activate ? "activate" : "login"),
+        fields,
+      );
+      setKey("");
+      toggle(false);
+      await refresh();
+    } catch (err) {
+      fail(message(err));
+      if (setup) setKey("");
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <main className="gate">
+      <div className="entry">
+        <div className="logo">
+          <span>
+            <Layers />
+          </span>
+          EnterpriseOS
+        </div>
+        <section className="panel">
+          <h1>
+            {setup
+              ? "Create your workspace"
+              : activate
+                ? "Activate your account"
+                : "Welcome back"}
+          </h1>
+          <p>
+            {setup
+              ? "Set up the owner account for this local installation. Existing records stay in your first company."
+              : activate
+                ? "Use the code from your company administrator."
+                : "Sign in to your company workspace."}
+          </p>
+          <form
+            onSubmit={submit}
+            key={String(activate) + String(setup)}
+            className="stack"
+          >
+            {setup && (
+              <>
+                <label>
+                  Full name
+                  <input
+                    name="name"
+                    required
+                    maxLength={80}
+                    autoComplete="name"
+                  />
+                </label>
+                <label>
+                  Company name
+                  <input
+                    required
+                    name="company"
+                    defaultValue="Aero Works"
+                    maxLength={80}
+                  />
+                </label>
+              </>
+            )}
+            <label>
+              Username
+              <input
+                name="login"
+                {...loginProps}
+                autoCapitalize="none"
+                autoComplete="username"
+              />
+            </label>
+            {create && !(setup && key) && (
+              <label>
+                {setup ? "Owner setup code" : "Activation code"}
+                <input
+                  name="code"
+                  type="password"
+                  required
+                  autoComplete="one-time-code"
+                />
+                {setup && (
+                  <small>
+                    Open Start-EnterpriseOS.cmd to fill this automatically, or
+                    use the code in .runtime/owner-setup.txt.
+                  </small>
+                )}
+              </label>
+            )}
+            <label>
+              {create ? "Choose a password" : "Password"}
+              <input
+                {...pass}
+                name="password"
+                autoComplete={create ? "new-password" : "current-password"}
+              />
+              {create && <small>Use at least 12 characters.</small>}
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <button className="primary" disabled={busy}>
+              {busy
+                ? "Please wait…"
+                : setup
+                  ? "Create owner account"
+                  : activate
+                    ? "Activate account"
+                    : "Sign in"}
+              <ArrowRight />
+            </button>
+          </form>
+          {!setup && (
+            <button
+              className="link"
+              onClick={() => {
+                toggle(!activate);
+                fail("");
+              }}
+            >
+              {activate ? "Back to sign in" : "I have an activation code"}
+            </button>
+          )}
+        </section>
+        <small className="privacy">
+          <LockKeyhole />
+          Local workspace · No external sign-in
+        </small>
+      </div>
+    </main>
+  );
+}
+
+export function Account({ user }: { user: User }) {
+  const [status, say] = useState(""),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>, path: string) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const body = getFields(form);
+    wait(true);
+    fail("");
+    say("");
+    try {
+      await api(path, body);
+      if (path === "auth/password") {
+        form.reset();
+        say("Password changed. Other sessions were signed out.");
+      } else location.reload();
+    } catch (err) {
+      fail(message(err));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="settings">
+      <section className="panel stack">
+        <h2>
+          <Building2 /> Company
+        </h2>
+        <div>
+          {user.company}
+          <small>
+            {user.name} · {roles[user.role]}
+          </small>
+        </div>
+        {user.companies.length > 1 && (
+          <form
+            className="inline"
+            onSubmit={(e) => submit(e, "companies/switch")}
+          >
+            <label>
+              Active company
+              <select name="id" defaultValue={user.org}>
+                {user.companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button disabled={busy}>Switch</button>
+          </form>
+        )}
+        {user.role === "owner" && (
+          <>
+            <form
+              className="inline"
+              onSubmit={(e) => submit(e, "companies/rename")}
+            >
+              <label>
+                Company name
+                <input
+                  name="name"
+                  defaultValue={user.company}
+                  required
+                  maxLength={80}
+                />
+              </label>
+              <button disabled={busy}>Rename</button>
+            </form>
+            <form className="stack" onSubmit={(e) => submit(e, "companies")}>
+              <label>
+                New company
+                <input
+                  name="name"
+                  placeholder="Company name"
+                  required
+                  maxLength={80}
+                />
+              </label>
+              <small>
+                Creates a separate company with empty records and switches to
+                it.
+              </small>
+              <button disabled={busy}>
+                <Plus />
+                Create company
+              </button>
+            </form>
+          </>
+        )}
+      </section>
+      <section className="panel stack">
+        <h2>
+          <KeyRound /> Account
+        </h2>
+        <div>
+          {user.name}
+          <small>@{user.login}</small>
+        </div>
+        <form className="stack" onSubmit={(e) => submit(e, "auth/password")}>
+          <label>
+            Current password
+            <input name="old" {...pass} autoComplete="current-password" />
+          </label>
+          <label>
+            New password
+            <input name="password" {...pass} autoComplete="new-password" />
+            <small>Use at least 12 characters.</small>
+          </label>
+          <button disabled={busy}>Change password</button>
+        </form>
+        <form onSubmit={(e) => submit(e, "auth/logout")}>
+          <button disabled={busy}>
+            <LogOut /> Sign out
+          </button>
+        </form>
+      </section>
+      {status && <div role="status">{status}</div>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
+type Member = {
+  name: string;
+  login: string;
+  role: string;
+  active: number;
+  state: string;
+};
+type EventRow = {
+  stamp: string;
+  login: string;
+  action: string;
+  subject: string;
+};
+export function Team({ user }: { user: User }) {
+  const [members, set] = useState<Member[]>([]),
+    [events, log] = useState<EventRow[]>([]),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false),
+    [invite, issue] = useState<{ login: string; code: string }>();
+  async function load() {
+    try {
+      const [people, activity] = await Promise.all([
+        api<Member[]>("team"),
+        api<EventRow[]>("activity"),
+      ]);
+      set(people);
+      log(activity);
+    } catch (err) {
+      fail(message(err));
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  async function change(
+    path: string,
+    body: unknown,
+    login: string,
+    form?: HTMLFormElement,
+  ) {
+    wait(true);
+    fail("");
+    issue(undefined);
+    try {
+      const r = await api<{ code?: string }>(path, body);
+      if (r.code) issue({ login, code: r.code });
+      form?.reset();
+      await load();
+    } catch (err) {
+      fail(message(err));
+    } finally {
+      wait(false);
+    }
+  }
+  const options = Object.keys(roles)
+    .filter((r) => r !== "owner" && (user.role === "owner" || r !== "admin"))
+    .map((r) => (
+      <option key={r} value={r}>
+        {roles[r]}
+      </option>
+    ));
+  return (
+    <div className="stack">
+      <section className="panel padded">
+        <h2>
+          <Users /> Add an employee
+        </h2>
+        <form
+          className="inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = e.currentTarget,
+              v = getFields(f);
+            void change("team", v, v.login, f);
+          }}
+        >
+          <label>
+            Full name
+            <input name="name" required maxLength={80} />
+          </label>
+          <label>
+            Username
+            <input name="login" {...loginProps} />
+          </label>
+          <label>
+            Role
+            <select name="role" defaultValue="warehouse">
+              {options}
+            </select>
+          </label>
+          <button className="primary" disabled={busy}>
+            Create activation code
+          </button>
+        </form>
+        <p className="hint">
+          No email is sent. Share the code privately with the employee who will
+          sign in on this installation.
+        </p>
+        {invite && (
+          <div className="warning" role="region">
+            <strong>
+              One-time code for {invite.login} · valid for 24 hours
+            </strong>
+            <code>{invite.code}</code>
+            <button onClick={() => issue(undefined)}>Hide code</button>
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </section>
+      <section className="panel">
+        <h2 className="padded">Employees</h2>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th>Status</th>
+                <th>Role and access</th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((m) => {
+                const path = "team/" + m.login;
+                return (
+                  <tr key={m.login}>
+                    <td>
+                      {m.name}
+                      <small>@{m.login}</small>
+                    </td>
+                    <td>{m.active ? m.state : "Disabled"}</td>
+                    <td>
+                      {m.role === "owner" ||
+                      (m.role === "admin" && user.role !== "owner") ? (
+                        roles[m.role]
+                      ) : (
+                        <form
+                          className="actions"
+                          key={m.role + m.active}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void change(
+                              path,
+                              {
+                                role: getFields(e.currentTarget).role,
+                                active: !!m.active,
+                              },
+                              m.login,
+                            );
+                          }}
+                        >
+                          <select
+                            aria-label={"Role for " + m.login}
+                            name="role"
+                            defaultValue={m.role}
+                          >
+                            {options}
+                          </select>
+                          <button disabled={busy}>Save</button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              if (
+                                confirm(
+                                  (m.active
+                                    ? "Disable access and sign out "
+                                    : "Restore access for ") +
+                                    m.name +
+                                    "?",
+                                )
+                              )
+                                void change(
+                                  path,
+                                  { role: m.role, active: !m.active },
+                                  m.login,
+                                );
+                            }}
+                          >
+                            {m.active ? "Disable" : "Enable"}
+                          </button>
+                          {!!m.active && m.state !== "Active" && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                change(path + "/renew", {}, m.login)
+                              }
+                            >
+                              New code
+                            </button>
+                          )}
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="padded">
+          Saving access signs the employee out. Only the owner can manage
+          administrators.
+        </p>
+      </section>
+      <section className="panel">
+        <h2 className="padded">
+          <ShieldCheck /> Recent activity
+        </h2>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>User</th>
+                <th>Action</th>
+                <th>Record</th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((row, i) => (
+                <tr key={i}>
+                  <td>{new Date(row.stamp).toLocaleString()}</td>
+                  <td>{row.login}</td>
+                  <td>{row.action}</td>
+                  <td>{row.subject}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 """All mutations take place in the caller's transaction."""
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from sqlalchemy import text
@@ -17,8 +18,18 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def run(c, sql, **params):
-    return c.execute(text(sql), params)
+@dataclass(frozen=True)
+class Scope:
+    conn: object
+    org: str
+
+    @property
+    def dialect(self):
+        return self.conn.dialect
+
+
+def run(c: Scope, sql, **params):
+    return c.conn.execute(text(sql), dict(params, org=c.org))
 
 
 def rows(c, sql, **params):
@@ -26,10 +37,14 @@ def rows(c, sql, **params):
 
 
 def create_order(c, order):
-    run(c, "INSERT INTO suppliers VALUES (:s) ON CONFLICT DO NOTHING", s=order.supplier)
     run(
         c,
-        "INSERT INTO orders VALUES (:id, :s, :due, :stamp)",
+        "INSERT INTO org_suppliers VALUES (:org, :s) ON CONFLICT DO NOTHING",
+        s=order.supplier,
+    )
+    run(
+        c,
+        "INSERT INTO org_orders VALUES (:org, :id, :s, :due, :stamp)",
         id=order.id,
         s=order.supplier,
         due=order.due.isoformat() if c.dialect.name == "sqlite" else order.due,
@@ -38,18 +53,18 @@ def create_order(c, order):
     for line in sorted(order.lines, key=lambda x: x.sku):
         run(
             c,
-            "INSERT INTO products VALUES (:sku, :name) ON CONFLICT DO NOTHING",
+            "INSERT INTO org_products VALUES (:org, :sku, :name) ON CONFLICT DO NOTHING",
             sku=line.sku,
             name=line.name,
         )
         name = run(
-            c, "SELECT name FROM products WHERE sku=:sku", sku=line.sku
+            c, "SELECT name FROM org_products WHERE org=:org AND sku=:sku", sku=line.sku
         ).scalar_one()
         if name != line.name:
             raise Conflict(f"{line.sku} already belongs to {name}.")
         run(
             c,
-            "INSERT INTO order_lines VALUES (:oid, :sku, :units, :price)",
+            "INSERT INTO org_order_lines VALUES (:org, :oid, :sku, :units, :price)",
             oid=order.id,
             sku=line.sku,
             units=line.units,
@@ -58,7 +73,7 @@ def create_order(c, order):
 
 
 def lock_order(c, oid):
-    sql = "SELECT id FROM orders WHERE id=:oid"
+    sql = "SELECT id FROM org_orders WHERE org=:org AND id=:oid"
     if c.dialect.name == "postgresql":
         sql += " FOR UPDATE"
     if run(c, sql, oid=oid).scalar() is None:
@@ -73,7 +88,7 @@ def add_document(c, oid, doc, invoice=False):
     if invoice:
         run(
             c,
-            "INSERT INTO invoices VALUES (:id, :oid, :stamp)",
+            "INSERT INTO org_invoices VALUES (:org, :id, :oid, :stamp)",
             id=doc.id,
             oid=oid,
             stamp=now(),
@@ -81,7 +96,7 @@ def add_document(c, oid, doc, invoice=False):
     else:
         run(
             c,
-            "INSERT INTO receipts VALUES (:id, :oid, :stamp)",
+            "INSERT INTO org_receipts VALUES (:org, :id, :oid, :stamp)",
             id=doc.id,
             oid=oid,
             stamp=now(),
@@ -94,14 +109,18 @@ def add_document(c, oid, doc, invoice=False):
         if invoice:
             run(
                 c,
-                "INSERT INTO invoice_lines VALUES (:id, :oid, :sku, :units, :price)",
+                "INSERT INTO org_invoice_lines VALUES (:org, :id, :oid, :sku, :units, :price)",
                 **data,
             )
         else:
             remaining = line["units"] - line["received"]
             if part.units > remaining:
                 raise Conflict(f"Only {remaining} units of {part.sku} remain open.")
-            run(c, "INSERT INTO receipt_lines VALUES (:id, :oid, :sku, :units)", **data)
+            run(
+                c,
+                "INSERT INTO org_receipt_lines VALUES (:org, :id, :oid, :sku, :units)",
+                **data,
+            )
 
 
 def review(c, oid):
@@ -111,7 +130,7 @@ def review(c, oid):
         raise Conflict("Only a fully matched, unreviewed invoice can be approved.")
     run(
         c,
-        "INSERT INTO reviews VALUES (:id, :stamp, :amount)",
+        "INSERT INTO org_reviews VALUES (:org, :id, :stamp, :amount)",
         id=record["invoice"],
         stamp=now(),
         amount=record["billed_value"],
@@ -123,7 +142,7 @@ def create_bom(c, recipe):
         run(c, "SELECT pg_advisory_xact_lock(7152027)")
     if run(
         c,
-        "SELECT 1 FROM bom WHERE model=:model AND revision=:rev",
+        "SELECT 1 FROM org_bom WHERE org=:org AND model=:model AND revision=:rev",
         model=recipe.model,
         rev=recipe.id,
     ).first():
@@ -131,13 +150,15 @@ def create_bom(c, recipe):
             "This revision exists. Give your new design a different revision."
         )
     for line in recipe.lines:
-        if not run(c, "SELECT 1 FROM products WHERE sku=:s", s=line.sku).first():
+        if not run(
+            c, "SELECT 1 FROM org_products WHERE org=:org AND sku=:s", s=line.sku
+        ).first():
             raise Conflict(
                 f"Unknown SKU {line.sku}. Create a purchase order for this part first."
             )
         run(
             c,
-            "INSERT INTO bom VALUES (:model,:rev,:sku,:units)",
+            "INSERT INTO org_bom VALUES (:org, :model,:rev,:sku,:units)",
             model=recipe.model,
             rev=recipe.id,
             sku=line.sku,
@@ -181,14 +202,14 @@ def reconcile(record):
 
 
 def orders(c, oid=None):
-    where = " WHERE o.id=:oid" if oid else ""
+    where = " WHERE o.org=:org" + (" AND o.id=:oid" if oid else "")
     params = {"oid": oid} if oid else {}
     result = rows(
         c,
-        """SELECT o.*, i.id AS invoice, i.created_at AS invoice_at,
-                        v.created_at AS reviewed_at FROM orders o
-                        LEFT JOIN invoices i ON i.order_id=o.id
-                        LEFT JOIN reviews v ON v.invoice_id=i.id"""
+        """SELECT o.id,o.supplier,o.created_at,o.due, i.id AS invoice, i.created_at AS invoice_at,
+                        v.created_at AS reviewed_at FROM org_orders o
+                        LEFT JOIN org_invoices i ON i.org=o.org AND i.order_id=o.id
+                        LEFT JOIN org_reviews v ON v.org=o.org AND v.invoice_id=i.id"""
         + where
         + " ORDER BY o.created_at DESC, o.id",
         **params,
@@ -199,12 +220,12 @@ def orders(c, oid=None):
     for item in rows(
         c,
         """SELECT o.id, l.sku,p.name,l.units,l.price,
-                          COALESCE((SELECT SUM(r.units) FROM receipt_lines r
-                              WHERE r.order_id=o.id AND r.sku=l.sku),0) AS received,
+                          COALESCE((SELECT SUM(r.units) FROM org_receipt_lines r
+                              WHERE r.org=o.org AND r.order_id=o.id AND r.sku=l.sku),0) AS received,
                           i.units AS billed,i.price AS bill_price
-                          FROM orders o JOIN order_lines l ON o.id=l.order_id
-                          JOIN products p ON p.sku=l.sku
-                          LEFT JOIN invoice_lines i ON i.order_id=o.id AND i.sku=l.sku"""
+                          FROM org_orders o JOIN org_order_lines l ON l.org=o.org AND o.id=l.order_id
+                          JOIN org_products p ON p.org=o.org AND p.sku=l.sku
+                          LEFT JOIN org_invoice_lines i ON i.org=o.org AND i.order_id=o.id AND i.sku=l.sku"""
         + where
         + " ORDER BY l.sku",
         **params,
@@ -213,8 +234,8 @@ def orders(c, oid=None):
     for row in rows(
         c,
         """SELECT o.id AS oid,r.id,r.created_at,l.sku,l.units
-                        FROM orders o JOIN receipts r ON r.order_id=o.id
-                        JOIN receipt_lines l ON r.id=l.receipt_id"""
+                        FROM org_orders o JOIN org_receipts r ON r.org=o.org AND r.order_id=o.id
+                        JOIN org_receipt_lines l ON l.org=o.org AND r.id=l.receipt_id"""
         + where
         + " ORDER BY r.created_at DESC, l.sku",
         **params,
@@ -246,7 +267,9 @@ def workspace(c):
             item["inbound"] += line["units"] - line["received"]
             item["value"] += line["received"] * line["price"]
     designs = {}
-    for part in rows(c, "SELECT * FROM bom ORDER BY model, revision DESC, sku"):
+    for part in rows(
+        c, "SELECT * FROM org_bom WHERE org=:org ORDER BY model, revision DESC, sku"
+    ):
         key = part["model"], part["revision"]
         design = designs.setdefault(key, dict(model=key[0], revision=key[1], parts=[]))
         design["parts"].append(dict(sku=part["sku"], units=part["units"]))

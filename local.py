@@ -99,7 +99,23 @@ def open_when_ready(port, attempts):
                 import json
 
                 if json.load(r)["info"]["title"] == "EnterpriseOS":
-                    webbrowser.open(base)
+                    # Only the local launcher can prefill the initial owner key.
+                    # Never attach the key to an HTTP request.
+                    key = RUNTIME / "owner-setup.txt"
+                    fragment = ""
+                    if port == 8421 and key.is_file():
+                        with urlopen(base + "/api/auth/session", timeout=2) as check:
+                            state = json.load(check)
+                            value = key.read_text(encoding="ascii").strip()
+                            import hashlib
+
+                            if (
+                                state.get("setup")
+                                and state.get("challenge")
+                                == hashlib.sha256(value.encode()).hexdigest()
+                            ):
+                                fragment = "#setup=" + value
+                    webbrowser.open(base + fragment)
                     return True
         except (OSError, ValueError, KeyError):
             pass

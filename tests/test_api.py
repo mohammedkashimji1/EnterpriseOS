@@ -11,8 +11,11 @@ from sqlalchemy.engine import make_url
 
 from backend.app import make_app
 
+OWNER = dict(login="demo.owner", password="test-only-phrase-111")
+KEY = "test-activation-code"
 
-class ApiTests(unittest.TestCase):
+
+class ApiCase(unittest.TestCase):
     def setUp(self):
         pg_url = os.getenv("ENTERPRISEOS_TEST_POSTGRES")
         if pg_url:
@@ -34,7 +37,13 @@ class ApiTests(unittest.TestCase):
         else:
             folder = self.enterContext(tempfile.TemporaryDirectory())
             self.url = "sqlite:///" + (Path(folder) / "test.db").as_posix()
-        self.api = self.enterContext(TestClient(make_app(self.url, demo=True)))
+        self.api = self.enterContext(
+            TestClient(make_app(self.url, demo=True, setup_key=KEY))
+        )
+        self.post(
+            "/api/auth/register",
+            dict(**OWNER, name="Example owner", company="Aero Works", code=KEY),
+        )
         self.po = "/api/orders/PO-1041"
 
     def post(self, endpoint, doc, code=201):
@@ -55,6 +64,8 @@ class ApiTests(unittest.TestCase):
             params=dict(model="Aero task chair", revision="A", quantity=200),
         ).json()["feasible"]
 
+
+class ApiTests(ApiCase):
     def test_shortage_affects_planning_and_review(self):
         self.assertEqual(self.capacity(), 190)
         self.assertEqual(self.api.get(self.po).json()["variance"], 2500000)
@@ -67,7 +78,10 @@ class ApiTests(unittest.TestCase):
     def test_retry_and_restart(self):
         self.receive(units=10)
         self.receive(units=10, code=409)
-        with TestClient(make_app(self.url, demo=True)) as second:
+        with TestClient(make_app(self.url, demo=True, setup_key=KEY)) as second:
+            self.assertEqual(
+                second.post("/api/auth/login", json=OWNER).status_code, 200
+            )
             self.assertEqual(second.get(self.po).json()["lines"][0]["received"], 960)
             self.assertEqual(len(second.get("/api/workspace").json()["orders"]), 6)
 
