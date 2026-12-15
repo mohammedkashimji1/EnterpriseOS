@@ -21,9 +21,9 @@ def button(page, label):
 def offline(page):
     page.goto(Path("EnterpriseOS-Preview.html").resolve().as_uri())
     button(page,"Production orders").click()
-    expect(page.get_by_text("190",exact=True)).to_be_visible()
+    expect(page.locator(".stats").get_by_text("190",exact=True)).to_be_visible()
     button(page,"Reserve parts").click()
-    expect(page.get_by_text("180",exact=True)).to_be_visible()
+    expect(page.locator(".stats").get_by_text("180",exact=True)).to_be_visible()
     button(page,"Complete").click()
     button(page,"Complete build").click()
     button(page,"Inventory").click()
@@ -33,7 +33,7 @@ def offline(page):
     button(page,"Reverse").click()
     page.get_by_label("Reason",exact=True).fill("Demo correction")
     button(page,"Reverse completion").click()
-    expect(page.get_by_text("190",exact=True)).to_be_visible()
+    expect(page.locator(".stats").get_by_text("190",exact=True)).to_be_visible()
     button(page,"Suppliers").click()
     expect(page.get_by_text("Supplier performance",exact=True)).to_be_visible()
 
