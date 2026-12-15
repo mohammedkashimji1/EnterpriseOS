@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>EnterpriseOS · Offline preview</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+:root {
+  --ink: #202731;
+  --soft: #626e7f;
+  --line: #e1e5eb;
+  --accent: #405c80;
+  --paper: #f7f8fa;
+  --light: #eef2f7;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    14px/1.45 "Segoe UI",
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 30px;
+  line-height: 1.2;
+  letter-spacing: -1px;
+  font-weight: 600;
+}
+h2 {
+  font-size: 19px;
+  letter-spacing: -0.3px;
+}
+h3 {
+  font-size: 15px;
+  margin: 24px 0 12px;
+}
+p {
+  color: var(--soft);
+  margin: 7px 0 0;
+}
+strong,
+b {
+  font-weight: 600;
+}
+small {
+  font-size: 12px;
+  color: var(--soft);
+  display: block;
+}
+svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.8;
+  flex: none;
+}
+button,
+input,
+select {
+  border: 1px solid #d8dee6;
+  background: white;
+  min-height: 38px;
+  font: inherit;
+  color: inherit;
+  border-radius: 8px;
+  max-width: 100%;
+  padding: 8px 12px;
+}
+button,
+.split,
+.title,
+.actions,
+.bar,
+.bar > span,
+.bar > div,
+.logo,
+.identity,
+.company,
+.toolbar,
+.event,
+.foot,
+footer,
+.stats span,
+.stats small,
+.bar small,
+.warning strong,
+.linehead,
+[role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+button {
+  font-weight: 550;
+  cursor: pointer;
+  justify-content: center;
+  box-shadow: 0 1px 2px #24324808;
+  transition: background 0.15s;
+}
+button:hover {
+  background: #f4f6fa;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+input:focus,
+select:focus,
+button:focus-visible {
+  outline: 2px solid #4a6a92;
+  outline-offset: 2px;
+}
+button.primary {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+button.primary:hover {
+  background: #344e70;
+}
+button.link,
+button.icon,
+nav button {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+button.link {
+  padding: 0;
+  color: var(--accent);
+  font-weight: 600;
+}
+button.link:hover {
+  text-decoration: underline;
+}
+button.icon {
+  padding: 7px;
+  color: var(--soft);
+  min-height: 30px;
+}
+button.icon:hover {
+  background: var(--paper);
+}
+.app {
+  display: grid;
+  grid-template-columns: 222px minmax(0, 1fr);
+  min-height: 100vh;
+}
+aside {
+  background: white;
+  color: var(--ink);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  padding: 0 14px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+.logo {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.7px;
+  height: 62px;
+  padding: 0 9px;
+}
+.logo span,
+.identity b {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #eaf0f7;
+  color: #38536e;
+  width: 31px;
+  height: 31px;
+}
+.logo svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.2;
+}
+.company,
+.identity {
+  font-size: 13px;
+  font-weight: 550;
+  gap: 11px;
+}
+.company {
+  padding: 12px;
+  background: #f9fafb;
+  border: 1px solid #e7eaf0;
+  border-radius: 10px;
+  margin: 18px 0 24px;
+}
+.company svg {
+  width: 22px;
+  height: 22px;
+  color: #657990;
+}
+aside small {
+  font-weight: 400;
+  color: #677487;
+  font-size: 11px;
+  margin-top: 2px;
+}
+nav {
+  display: grid;
+  gap: 5px;
+}
+nav button {
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 10px 12px;
+  color: #526072;
+  font-weight: 450;
+  font-size: 14px;
+  white-space: nowrap;
+}
+nav button:hover {
+  background: #f7f8fa;
+}
+nav button.active {
+  background: var(--light);
+  color: #304b6d;
+  font-weight: 600;
+}
+nav .active svg {
+  color: var(--accent);
+}
+nav .active em {
+  background: white;
+}
+em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  background: #e9edf2;
+  color: #485767;
+  min-width: 20px;
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+.identity {
+  margin-top: auto;
+  border-top: 1px solid #e7eaf0;
+  padding: 20px 4px;
+}
+.identity b {
+  border-radius: 50%;
+  background: #edf1f6;
+  font-size: 12px;
+}
+.bar,
+.title,
+.toolbar,
+.split,
+.foot,
+.linehead {
+  justify-content: space-between;
+}
+.bar {
+  height: 62px;
+  padding: 0 3.2%;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--soft);
+}
+.bar b {
+  color: var(--ink);
+}
+.bar > span svg {
+  width: 14px;
+}
+.bar > div {
+  gap: 18px;
+}
+i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 99px;
+}
+.bar i {
+  background: #619480;
+}
+.content {
+  max-width: 1500px;
+  margin: auto;
+  padding: 30px 3.2%;
+}
+.title {
+  margin-bottom: 26px;
+}
+.title p {
+  font-size: 14px;
+}
+.actions {
+  flex-shrink: 0;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 20px;
+  gap: 12px;
+}
+.finance {
+  grid-template-columns: repeat(3, 1fr);
+}
+article,
+.panel,
+dialog {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px #15233c04;
+}
+article {
+  padding: 17px 18px;
+}
+.stats span {
+  font-size: 13px;
+  color: #536071;
+  font-weight: 500;
+}
+.stats svg {
+  color: var(--accent);
+}
+.stats b {
+  display: block;
+  font-size: 25px;
+  letter-spacing: -0.7px;
+  margin: 10px 0 4px;
+}
+.stats small {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.stats article:last-child span svg {
+  color: #987037;
+}
+.panel {
+  overflow: hidden;
+}
+.toolbar {
+  padding: 16px 19px;
+  gap: 12px;
+}
+.search {
+  position: relative;
+  display: block;
+  flex: 1;
+  max-width: 340px;
+}
+.search svg {
+  position: absolute;
+  top: 11px;
+  left: 11px;
+  color: #6b788a;
+}
+.search input {
+  padding-left: 36px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 400;
+}
+select {
+  font-size: 13px;
+  cursor: pointer;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  white-space: nowrap;
+  text-align: left;
+}
+th,
+td {
+  padding: 12px 13px;
+  border-block: 1px solid #e8ebef;
+}
+th {
+  font-size: 12px;
+  background: #f8f9fb;
+  font-weight: 550;
+  color: #566374;
+  padding-block: 11px;
+}
+td:first-child,
+th:first-child {
+  padding-left: 20px;
+}
+td:last-child,
+th:last-child {
+  padding-right: 20px;
+}
+td:last-child svg {
+  color: #92a0b1;
+  vertical-align: middle;
+}
+td small {
+  margin-top: 3px;
+}
+.clickable {
+  cursor: pointer;
+}
+.clickable:hover {
+  background: #f8fafd;
+}
+.muted {
+  color: var(--soft);
+}
+progress {
+  display: block;
+  height: 5px;
+  width: 80px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  margin-top: 6px;
+  background: #e9eef2;
+  accent-color: #719888;
+}
+progress::-webkit-progress-bar {
+  background: #e9eef2;
+}
+progress::-webkit-progress-value {
+  background: #719888;
+  border-radius: 5px;
+}
+.stats progress {
+  margin: 0;
+  width: 60px;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.Approved {
+  background: #edf6f1;
+  color: #346a55;
+}
+.On,
+.warning {
+  background: #fcf5e9;
+  color: #84571c;
+}
+.Ready {
+  background: #eef3f9;
+  color: #415e81;
+}
+.Awaiting {
+  background: #f1f3f6;
+  color: #536071;
+}
+.red,
+[role="alert"] {
+  color: #86591f;
+}
+.foot {
+  font-size: 12px;
+  padding: 15px 20px;
+  color: var(--soft);
+}
+.jump {
+  margin-top: 12px;
+  font-size: 13px;
+}
+dialog {
+  padding: 0;
+  color: inherit;
+  max-width: 95vw;
+  width: 615px;
+  max-height: 90dvh;
+  border: 0;
+  box-shadow: 0 18px 80px #19253a20;
+}
+dialog::backdrop {
+  background: #18273c52;
+  backdrop-filter: blur(2px);
+}
+dialog header {
+  padding: 16px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.inner {
+  padding: 24px;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+label {
+  font-size: 13px;
+  display: grid;
+  gap: 6px;
+  font-weight: 550;
+}
+label input,
+label select {
+  font-weight: 400;
+  min-width: 0;
+  width: 100%;
+}
+.line {
+  border: 1px solid var(--line);
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--paper);
+  margin: 12px 0;
+}
+.linehead,
+.line strong {
+  display: flex;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+form p {
+  margin: 0 0 16px;
+}
+.hint {
+  font-size: 13px;
+  margin: 16px 0;
+  line-height: 1.6;
+}
+footer {
+  justify-content: flex-end;
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+footer strong {
+  margin-right: auto;
+  font-size: 18px;
+}
+.warning,
+[role="alert"] {
+  margin: 18px 0;
+  padding: 13px 15px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.warning strong {
+  margin-bottom: 5px;
+}
+[role="alert"] {
+  background: #fff5ec;
+}
+dialog table {
+  margin-top: 18px;
+}
+.ledger {
+  margin: 13px 0;
+}
+.ledger div {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+}
+.ledger div:last-child {
+  padding-top: 10px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.event {
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.event span {
+  margin-left: auto;
+}
+[role="status"] {
+  position: fixed;
+  right: 24px;
+  bottom: 22px;
+  padding: 13px 18px;
+  border-radius: 10px;
+  background: #39485e;
+  color: white;
+}
+.plan > .fields {
+  padding: 20px;
+  max-width: 680px;
+}
+.build {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: #f6f8fb;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  padding: 24px;
+  gap: 15px;
+}
+.build b {
+  display: block;
+  font-size: 25px;
+  margin-top: 5px;
+}
+.build small {
+  color: #59677b;
+}
+.plan .hint {
+  padding: 0 20px;
+}
+.empty {
+  text-align: center;
+  padding: 40px;
+  color: var(--soft);
+}
+@media (max-width: 1150px) {
+  .app {
+    grid-template-columns: 198px minmax(0, 1fr);
+  }
+  aside {
+    padding: 0 8px;
+  }
+  .stats {
+    gap: 10px;
+  }
+  article {
+    padding: 14px 12px;
+  }
+  .stats b {
+    font-size: 22px;
+  }
+  .stats span {
+    font-size: 12px;
+  }
+  th,
+  td {
+    padding-inline: 10px;
+  }
+  .content {
+    padding-inline: 2.5%;
+  }
+}
+@media (max-width: 980px) {
+  .app {
+    display: block;
+  }
+  aside {
+    position: static;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 0 16px;
+  }
+  .company,
+  .identity,
+  .bar {
+    display: none;
+  }
+  .logo {
+    height: 54px;
+    padding: 0;
+  }
+  nav {
+    display: flex;
+    overflow: auto;
+    padding-bottom: 10px;
+  }
+  nav button {
+    padding: 9px;
+    font-size: 13px;
+  }
+  .content {
+    padding: 22px 16px;
+  }
+  .title {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  h1 {
+    font-size: 25px;
+  }
+}
+@media (max-width: 720px) {
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+    margin-bottom: 15px;
+  }
+  .finance {
+    grid-template-columns: 1fr;
+  }
+  .title {
+    margin-bottom: 18px;
+  }
+  .toolbar,
+  .foot {
+    padding: 12px;
+    flex-wrap: wrap;
+  }
+  .toolbar .search {
+    min-width: 160px;
+  }
+  .stats span {
+    gap: 5px;
+  }
+  .stats b {
+    font-size: 20px;
+  }
+  .stats small {
+    font-size: 11px;
+  }
+  .stats progress {
+    display: none;
+  }
+  .inner,
+  dialog header {
+    padding: 16px;
+  }
+  .build {
+    grid-template-columns: 1fr 1fr;
+    padding: 16px;
+  }
+  .build b {
+    font-size: 21px;
+  }
+  .plan > .fields {
+    grid-template-columns: 1fr;
+  }
+  .build > div:last-child {
+    grid-column: span 2;
+  }
+  .fields {
+    gap: 10px;
+  }
+  .line {
+    padding: 10px;
+  }
+  .title p {
+    font-size: 13px;
+  }
+  .scroll {
+    scrollbar-width: thin;
+  }
+  .clickable td:first-child {
+    position: sticky;
+    left: 0;
+    background: white;
+    box-shadow: 1px 0 #e8ebef;
+    padding-left: 12px;
+  }
+  .clickable td:first-child button {
+    font-size: 12px;
+  }
+}
+
+.app main { min-width:0 }
+.logo small{margin-left:auto;color:#536885;display:none}
+aside{overflow-y:auto}
+nav button{flex-shrink:0}
+#search{width:min(100%,350px)}
+#calculator{display:flex;align-items:end;gap:10px}
+#calculator button {align-self:end}
+#message:empty{display:none}
+#message {margin:0 0 16px;color:#346a55;background:#edf6f1;padding:10px 14px;border-radius:8px;}
+.hint{font-size:13px}
+#info table{white-space:normal}
+#info td,#info th{padding:10px 4px}
+.bar small{display:flex;align-items:center}
+.bar a,.title a{color:var(--accent);text-decoration:none}
+.title a{font-size:13px;display:none}
+#main h2.toolbar{font-size:16px}
+@media(max-width:980px){.logo small,.title a{display:block}}
+@media(max-width:480px){.stats b{font-size:18px}.stats article{min-width:0}.stats small{font-size:11px}#info td,#info th{font-size:11px}#info td{overflow-wrap:anywhere}.panel.plan .fields{padding:16px}.title{gap:8px}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside>
+  <div class="logo"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg></span>EnterpriseOS<small>Offline preview</small></div>
+  <div class="company"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6 21V3h12v18H6zm4 0v-5h4v5M9 7h2m2 0h2M9 11h2m2 0h2M2 21v-9h4m12 0h4v9"/></svg><div>Aero Works<small>Sample company</small></div></div>
+  <nav id="nav" aria-label="Workspace"></nav>
+  <div class="identity"><b>AW</b><div>Offline preview<small>Fictional records</small></div></div>
+</aside>
+<main>
+  <header class="bar"><span>Workspace &nbsp; / &nbsp; <b>Aero Works</b></span><div><small><i></i>Offline demo</small><a href="">Reset demo</a></div></header>
+  <div class="content">
+    <div class="title"><div><h1 id="title">EnterpriseOS</h1><p id="subtitle"></p></div><a href="">Reset demo</a></div>
+    <noscript>Open this file in Chrome or Edge with JavaScript enabled to explore the sample workspace.</noscript>
+    <div id="message" aria-live="polite"></div>
+    <div id="main"></div>
+    <p class="hint">Changes stay in this tab until you reload. Your company database is separate.</p>
+  </div>
+</main>
+</div>
+<dialog aria-labelledby="order" id="detail"><header><h2 id="order"></h2></header><form id="info" class="inner"></form></dialog>
+<script>
+function startDemo(seed,doc){
+  "use strict";
+  const links = [
+    ["Purchase orders","Track supplier orders, deliveries and invoice differences.","M6 5H4v16h16V5h-2 M8 3h8v4H8z M8 12h8 M8 16h5"],
+    ["Deliveries","Select an order to record a delivery.","M2 5h12v12H7 M3 17H2V5 M14 9h4l4 5v3h-2 M14 17h2 M7 18a2 2 0 1 0-4 0 2 2 0 0 0 4 0 M20 18a2 2 0 1 0-4 0 2 2 0 0 0 4 0"],
+    ["Inventory","Check received quantities and the value of parts in stock.","M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M8 4l9 5"],
+    ["Build planner","See how available parts affect your production target.","M3 21V3h4l1 10 6-4v4l7-4v12z M8 17h1 M13 17h1 M18 17h1"],
+    ["Invoice review","Compare each invoice with the agreed price and receipts.","M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2z M9 10h6 M9 14h4"],
+    ["Purchase journal","Review approved purchases and post balanced sample entries.","M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14"]
+  ];
+  const $=id=>doc.getElementById(id);
+  const icon=d=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="${d}"/></svg>`;
+  const units=n=>n.toLocaleString("en-IN");
+  const money=n=>"₹"+units(n/100);
+  const sum=(items,f)=>items.reduce((n,o)=>n+f(o),0);
+  const bom={"WHL-05":5,"FRM-04":1,"FIX-12":1,"PAD-12":1};
+  const today=new Date();
+  const orders=seed.map(([id,supplier,days,sku,name,qty,price,received,bill],index)=>{
+    const due=new Date(today);
+    due.setDate(today.getDate()+days);
+    return {id,index,supplier,sku,name,qty,price,received,bill,approved:id==="PO-1037",posted:false,reversed:false,
+      due:due.toLocaleDateString("en-GB",{day:"numeric",month:"short"}),invoice:bill?"INV-"+id.slice(3):"—"};
+  });
+  const gap=o=>o.qty-o.received;
+  const value=o=>o.qty*o.price;
+  const receivedValue=o=>o.received*o.price;
+  const status=o=>!o.bill?"Awaiting invoice":o.approved?"Approved":gap(o)||o.bill!==o.price?"On hold":"Ready";
+  const variance=o=>o.qty*o.bill-receivedValue(o);
+  const entries=[];
+  const capacity=()=>Math.min(...orders.filter(o=>bom[o.sku]).map(o=>Math.floor(o.received/bom[o.sku])));
+  let view=0,target=200;
+  function change(o,op,n){
+    if(op==="receive" && Number.isSafeInteger(n) && n>0 && n<=gap(o)) o.received+=n;
+    else if(op==="approve" && status(o)==="Ready") o.approved=true;
+    else if(op==="post" && o.approved && !o.posted) {
+      o.posted=true;
+      entries.unshift({o,reverse:false});
+    }else if(op==="reverse" && o.posted && !o.reversed){
+      o.reversed=true;
+      entries.unshift({o,reverse:true});
+    }else return false;
+    return true;
+  }
+  const table=(columns,rows)=>`<div class="scroll"><table><thead><tr>${columns.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  const stats=items=>`<section class="stats ${items.length===3?"finance":""}">${items.map(([a,b,c])=>`<article><span>${a}</span><b>${b}</b><small>${c}</small></article>`).join("")}</section>`;
+  const tag=o=>`<span class="tag ${status(o).split(" ")[0]}"><i></i>${status(o)}</span>`;
+  const link=(o,label)=>`<button class="link" data-id="${o.index}">${label}</button>`;
+  const cell=s=>`<td>${s}</td>`;
+  const row=items=>`<tr>${items.map(cell).join("")}</tr>`;
+  function plan(){
+    const parts=orders.filter(o=>bom[o.sku]);
+    const cap=capacity();
+    return `<section class="panel plan"><div class="fields"><div><small>Product · Revision A</small><h2>Aero task chair</h2></div>
+      <form id="calculator"><label>Target quantity <input id="target" type="number" required min="1" max="1000000" value="${target}"></label><button>Calculate</button></form></div>
+      <div class="build"><div><small>Target</small><b>${units(target)}</b></div><div><small>Can build now</small><b>${units(Math.min(target,cap))}</b></div><div><small>Shortfall</small><b>${units(Math.max(0,target-cap))}</b></div></div>
+      ${table(["Component","Per chair","Required","Available","Short","On order"],parts.map(o=>{
+        const required=target*bom[o.sku];
+        return row([o.name,bom[o.sku],units(required),units(o.received),units(Math.max(0,required-o.received)),gap(o)?link(o,units(gap(o))+" inbound"):"—"]);
+      }))}<p class="hint">Capacity at current stock is ${units(cap)} chairs. This calculation doesn’t consume parts.</p></section>`;
+  }
+  function journal(){
+    const waiting=orders.filter(o=>o.approved&&!o.posted);
+    const net=sum(entries,e=>value(e.o)*(e.reverse?-1:1));
+    const total=sum(entries,e=>value(e.o));
+    return stats([["Inventory · Debit",money(net),"1200 · Net balance"],["Accounts payable · Credit",money(net),"2100 · Net balance"],["Awaiting posting",waiting.length,"Approved invoices"]])+
+      `<section class="panel"><h2 class="toolbar">Approved invoices</h2>`+
+      (waiting.length?table(["Invoice","Supplier","Amount","Action"],waiting.map(o=>row([o.invoice,o.supplier,money(value(o)),link(o,"Review posting")]))):`<p class="foot">No invoices awaiting posting.</p>`)+
+      `</section><section class="panel ledger"><h2 class="toolbar">Journal entries</h2>`+
+      table(["Invoice","Debit account","Credit account","Debit","Credit","Action"],entries.map(({o,reverse})=>row([o.invoice,reverse?"Accounts payable":"Inventory",reverse?"Inventory":"Accounts payable",money(value(o)),money(value(o)),reverse?"Reversal":o.reversed?"Reversed":link(o,"Review reversal")])).concat(row(["Total activity","","",money(total),money(total),"Balanced"])))+
+      `</section><p class="hint">Simulation only. No payment is sent.</p>`;
+  }
+  function list(){
+    const incoming=orders.filter(gap), held=orders.filter(o=>status(o)==="On hold");
+    const billed=orders.filter(o=>o.bill), all=sum(orders,value), received=sum(orders,receivedValue);
+    const cards=view===0?[["Order value",money(all),"6 purchase orders"],["Received value",money(received),Math.round(received/all*100)+"% received"],["Open deliveries",incoming.length,units(sum(incoming,gap))+" units outstanding"],["Invoices on hold",held.length,money(sum(held,o=>Math.abs(variance(o))))+" absolute variance"]]:
+      view===1?[["Open deliveries",incoming.length,"Orders with parts inbound"],["Units outstanding",units(sum(incoming,gap)),"Across all items"],["Components",orders.length,"Tracked in inventory"]]:
+      view===2?[["Stock value",money(received),"At agreed prices"],["On hand",units(sum(orders,o=>o.received)),"Units received"],["Incoming",units(sum(incoming,gap)),"Units on order"]]:
+      ["On hold","Ready","Approved"].map(s=>{const group=billed.filter(o=>status(o)===s);return [s,group.length,money(sum(group,o=>o.bill*o.qty))+" invoiced"]});
+    const items=view===1?incoming:view===4?billed:orders;
+    const headers=view===1?["Order","Supplier","Due","Outstanding","Action"]:view===2?["SKU","Component","On hand","Incoming","Value"]:view===4?["Invoice","Supplier","Billed","Variance","Status"]:["Order","Supplier","Due","Order value","Received","Status"];
+    const rows=items.map(o=>{
+      const cells=view===1?[link(o,o.id),o.supplier,o.due,units(gap(o)),link(o,"Receive")]:
+        view===2?[link(o,o.sku),o.name,units(o.received),units(gap(o)),money(receivedValue(o))]:
+        view===4?[link(o,o.invoice),o.supplier,money(o.bill*o.qty),money(variance(o)),tag(o)]:
+        [link(o,o.id),o.supplier,o.due,money(value(o)),`${units(o.received)} / ${units(o.qty)}`,tag(o)];
+      return `<tr class="clickable" data-id="${o.index}">${cells.map(cell).join("")}</tr>`;
+    });
+    return stats(cards)+`<section class="panel"><div class="toolbar"><input type="search" aria-label="Search records" id="search" placeholder="Search orders, suppliers or parts"><small id="count">${items.length} records</small></div>${table(headers,rows)}<div class="foot" id="hint">${items.length?"Select a row to view details.":"All orders received."}</div></section>`;
+  }
+  function render(){
+    $("nav").innerHTML=links.map(([label,,path],index)=>`<button class="${view===index?"active":""}" data-view="${index}">${icon(path)}${label}</button>`).join("");
+    $("title").textContent=links[view][0];
+    $("subtitle").textContent=links[view][1];
+    $("main").innerHTML=view===3?plan():view===5?journal():list();
+    if(view===3)$("calculator").onsubmit=e=>{e.preventDefault();target=Number($("target").value);render()};
+    if([0,1,2,4].includes(view))$("search").oninput=e=>{
+      const text=e.target.value.trim().toLowerCase();let hits=0;
+      for(const r of doc.querySelectorAll("tr[data-id]")){
+        const o=orders[r.dataset.id];
+        r.hidden=![o.id,o.supplier,o.name,o.sku,o.invoice,status(o)].join(" ").toLowerCase().includes(text);
+        if(!r.hidden)hits++;
+      }
+      $("count").textContent=hits+" records";
+      $("hint").textContent=hits?"Select a row to view details.":text?"No matching records.":"All orders received.";
+    };
+  }
+  function detail(o){
+    const op=gap(o)?"receive":status(o)==="Ready"?"approve":o.approved&&!o.posted?"post":o.posted&&!o.reversed?"reverse":"";
+    const names={receive:"Record receipt",approve:"Approve invoice",post:"Confirm posting",reverse:"Reverse posting"};
+    $("order").textContent=o.id+" · "+o.supplier;
+    $("info").innerHTML=`<div class="split"><h2>${o.name}</h2>${tag(o)}</div><p>${o.sku} · Due ${o.due}</p>`+
+      table(["Document","Units","Price","Total"],[row(["Order",units(o.qty),money(o.price),money(value(o))]),row(["Received",units(o.received),money(o.price),money(receivedValue(o))])].concat(o.bill?[row([o.invoice,units(o.qty),money(o.bill),money(o.bill*o.qty)])]:[]))+
+      (gap(o)?`<p class="hint">${units(gap(o))} units outstanding.</p><label>Quantity received<input type="number" id="qty" min="1" max="${gap(o)}" required value="${gap(o)}"></label>`:"")+
+      (o.bill&&o.bill!==o.price?`<p class="warning">Unit price differs from the order. The invoice stays on hold.</p>`:"")+
+      (op==="post"||op==="reverse"?`<div class="ledger"><div>Debit · ${op==="post"?"Inventory":"Accounts payable"}<strong>${money(value(o))}</strong></div><div>Credit · ${op==="post"?"Accounts payable":"Inventory"}<strong>${money(value(o))}</strong></div></div>`:"")+
+      `<footer><button type="button" id="dismiss">Close</button>${op?`<button class="primary">${names[op]}</button>`:""}</footer>`;
+    $("dismiss").onclick=()=>$("detail").close();
+    $("info").onsubmit=e=>{
+      e.preventDefault();
+      if(change(o,op,op==="receive"?Number($("qty").value):0)){
+        $("detail").close();render();
+        $("message").textContent=o.id+" · "+({receive:"Receipt recorded",approve:"Invoice approved",post:"Purchase posted",reverse:"Posting reversed"})[op];
+      }
+    };
+    $("detail").showModal();
+  }
+  doc.addEventListener("click",e=>{
+    const el=e.target.closest("[data-view],[data-id]");
+    if(!el)return;
+    if(el.dataset.view!==undefined){view=Number(el.dataset.view);$("message").textContent="";render()}
+    else detail(orders[el.dataset.id]);
+  });
+  render();
+  return {orders,change,capacity,status,entries,variance};
+}
+startDemo([
+  [
+    "PO-1041",
+    "Orbit Components",
+    -1,
+    "WHL-05",
+    "Swivel caster",
+    1000,
+    50000,
+    950,
+    50000
+  ],
+  [
+    "PO-1040",
+    "Northline Steel",
+    0,
+    "FRM-04",
+    "Steel chair frame",
+    200,
+    125000,
+    200,
+    125000
+  ],
+  [
+    "PO-1039",
+    "Mira Precision",
+    3,
+    "LFT-01",
+    "Seat lift",
+    200,
+    85000,
+    120,
+    null
+  ],
+  [
+    "PO-1038",
+    "Arc Textiles",
+    2,
+    "PAD-12",
+    "Linen seat pad",
+    200,
+    73000,
+    200,
+    75500
+  ],
+  [
+    "PO-1037",
+    "Sora Hardware",
+    -2,
+    "FIX-12",
+    "Fastener kit",
+    200,
+    12500,
+    200,
+    12500
+  ],
+  [
+    "PO-1036",
+    "Tern Packaging",
+    6,
+    "BOX-01",
+    "Shipping carton",
+    200,
+    8500,
+    0,
+    null
+  ]
+],document);
+</script>
+</body>
+</html>
