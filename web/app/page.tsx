@@ -1,11 +1,5 @@
 "use client";
-import {
-  useState,
-  useEffect,
-  useRef,
-  useCallback,
-  type ReactNode,
-} from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Boxes,
   PackageCheck,
@@ -14,7 +8,9 @@ import {
   ReceiptText,
   ArrowRight,
   Plus,
-  X,
+  Package,
+  RotateCcw,
+  Scale,
   Search,
   ChevronRight,
   Download,
@@ -50,6 +46,8 @@ import { NewDocument, RecordForm } from "./forms";
 import { Gate, Account, Team, roles } from "./access";
 import { Production, Suppliers, type Selection } from "./operations";
 import { Ledger } from "./ledger";
+import { Dialog } from "./dialog";
+import { FinishedGoods, Returns, Reconciliation } from "./registers";
 const views = [
   [
     "Purchase orders",
@@ -93,6 +91,21 @@ const views = [
     ChartNoAxesColumn,
     "Compare delivery dates with the dates promised on purchase orders.",
   ],
+  [
+    "Finished goods",
+    Package,
+    "Track completed batches, original receipt lots and unit costs.",
+  ],
+  [
+    "Supplier returns",
+    RotateCcw,
+    "Return available parts to suppliers and track credit notes.",
+  ],
+  [
+    "Reconciliation",
+    Scale,
+    "Compare receipts after returns with the purchase journal by order.",
+  ],
 ] as const;
 type Mode = "order" | "design" | "detail" | "bill" | "receive" | "approve";
 const filters = [
@@ -111,41 +124,6 @@ function Status({ s }: { s: string }) {
     </span>
   );
 }
-function Dialog({
-  children,
-  title,
-  close,
-}: {
-  children: ReactNode;
-  title: string;
-  close: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return (
-    <dialog
-      aria-label={title}
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-    >
-      <header>
-        <h2>{title}</h2>
-        <button className="icon" onClick={close} aria-label="Close">
-          <X />
-        </button>
-      </header>
-      <div className="inner">{children}</div>
-    </dialog>
-  );
-}
-
 function Detail({
   o,
   open,
@@ -197,7 +175,10 @@ function Detail({
                   {num(l.units)}
                   {finance && <small>{money(l.price)} each</small>}
                 </td>
-                <td>{num(l.received)}</td>
+                <td>
+                  {num(l.received)}
+                  {l.returned > 0 && <small>{num(l.returned)} returned</small>}
+                </td>
                 {finance && (
                   <td>
                     {l.billed ?? "—"}
@@ -236,11 +217,19 @@ function Detail({
         o.receipts.map((r) => (
           <p className="event" key={r.id + r.sku}>
             <PackageCheck />
-            {r.id} · {num(r.units)} × {r.sku} <span>{day(r.created_at)}</span>
+            {r.id} · {num(r.units)} × {r.sku}{" "}
+            <span>{day(r.delivered_on || r.created_at)}</span>
           </p>
         ))
       ) : (
         <p>No deliveries recorded.</p>
+      )}
+      {o.lines.some((l) => l.returned > 0) && (
+        <p className="warning">
+          Receipts show original deliveries. Returns{" "}
+          {finance ? "of " + money(o.returned_value) + " " : ""}are tracked
+          separately in Supplier returns.
+        </p>
       )}
       {o.reviewed_at && (
         <p className="event">
@@ -422,6 +411,7 @@ function exportCsv(orders: Order[]) {
     "Due",
     "Ordered units",
     "Received units",
+    "Returned units",
     "Invoice",
     "Billed units",
     "Order price INR",
@@ -436,6 +426,7 @@ function exportCsv(orders: Order[]) {
       o.due,
       l.units,
       l.received,
+      l.returned,
       o.invoice,
       l.billed,
       l.price / 100,
@@ -488,6 +479,9 @@ function Dashboard({ user }: { user: User }) {
     true,
     can("stock"),
     can("read"),
+    can("stock") || finance,
+    can("read"),
+    finance,
   ];
   const [selection, setSelection] = useState<Selection>();
   async function signOut() {
@@ -633,12 +627,13 @@ function Dashboard({ user }: { user: User }) {
           </div>
         </div>
         <nav>
-          {[0, 1, 2, 3, 8, 9, 4, 5, 6, 7].map((i) => {
+          {[0, 1, 11, 9, 2, 3, 8, 10, 4, 5, 12, 6, 7].map((i) => {
             const [title, Icon] = views[i];
             return (
               visibleTabs[i] && (
                 <button
                   key={title}
+                  aria-label={title}
                   aria-current={view === i ? "page" : undefined}
                   className={view === i ? "active" : ""}
                   onClick={() => go(i)}
@@ -701,7 +696,11 @@ function Dashboard({ user }: { user: User }) {
               <p>
                 {view === 2 && !finance
                   ? "Track received stock and incoming parts."
-                  : views[view][2]}
+                  : view === 10 && !finance
+                    ? "Review finished quantities by batch and design revision."
+                    : view === 11 && !finance
+                      ? "Record returns against unreserved receipt quantities."
+                      : views[view][2]}
               </p>
             </div>
             <div className="actions">
@@ -812,7 +811,20 @@ function Dashboard({ user }: { user: User }) {
               ))}
             </section>
           )}
-          {view === 8 ? (
+          {view === 10 ? (
+            <FinishedGoods data={data} reload={reload} />
+          ) : view === 11 ? (
+            <Returns data={data} reload={reload} />
+          ) : view === 12 ? (
+            <Reconciliation
+              data={data}
+              inspect={(id) => {
+                const item = orders.find((o) => o.id === id);
+                if (item) select(item);
+              }}
+              go={go}
+            />
+          ) : view === 8 ? (
             <Production data={data} selection={selection} reload={reload} />
           ) : view === 9 && data.suppliers ? (
             <Suppliers
@@ -881,6 +893,7 @@ function Dashboard({ user }: { user: User }) {
                           "Reserved",
                           "Available",
                           "Consumed",
+                          "Returned",
                           "Incoming",
                           ...(finance ? ["Stock value"] : []),
                         ].map((t) => (
@@ -899,6 +912,7 @@ function Dashboard({ user }: { user: User }) {
                             <strong>{num(s.available)}</strong>
                           </td>
                           <td>{num(s.consumed)}</td>
+                          <td>{num(s.returned)}</td>
                           <td>{num(s.inbound)}</td>
                           {finance && <td>{money(s.value)}</td>}
                         </tr>
@@ -1061,6 +1075,13 @@ function Dashboard({ user }: { user: User }) {
                   {order.invoice} · {order.supplier} ·{" "}
                   {money(order.billed_value)}
                 </p>
+                {order.returned_value > 0 && (
+                  <p className="warning">
+                    The invoice matches the original delivery. Review the{" "}
+                    {money(order.returned_value)} returned separately for
+                    supplier credit.
+                  </p>
+                )}
                 <p>
                   All lines match. This saves a local review decision only. No
                   payment or journal entry will be made.

@@ -4,6 +4,7 @@ export type Part = {
   units: number;
   price: number;
   received: number;
+  returned: number;
   billed: number | null;
   bill_price: number | null;
 };
@@ -25,6 +26,7 @@ export type Order = {
   variance: number | null;
   ordered_value: number;
   received_value: number;
+  returned_value: number;
   billed_value: number;
   reviewed_at: string | null;
   created_at: string;
@@ -79,6 +81,7 @@ export type SupplyReport = {
 export type Stock = {
   reserved: number;
   consumed: number;
+  returned: number;
   on_hand: number;
   available: number;
   sku: string;
@@ -136,11 +139,15 @@ export const money = (paise: number) =>
   }).format(paise / 100);
 export const num = (n: number) => n.toLocaleString("en-IN");
 export const day = (s: string) =>
-  new Date(s.length === 10 ? s + "T12:00:00" : s).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  new Date(s.length === 10 ? s + "T12:00:00+05:30" : s).toLocaleDateString(
+    "en-GB",
+    {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    },
+  );
 export const total = (o: Order, key: "units" | "received") =>
   o.lines.reduce((s, l) => s + l[key], 0);
 export const remaining = (o: Order) => total(o, "units") - total(o, "received");
@@ -163,6 +170,11 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
           body: JSON.stringify(body),
         },
   );
+  if (!r.headers.get("content-type")?.includes("application/json")) {
+    throw new Error(
+      "The server did not return data. Refresh the workspace and check the server version.",
+    );
+  }
   const data = await r.json();
   if (
     (r.status === 401 && !path.startsWith("auth/")) ||

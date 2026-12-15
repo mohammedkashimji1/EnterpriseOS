@@ -109,3 +109,134 @@
     align-items: flex-start;
   }
 }
+
+.register .toolbar,
+.register .split,
+.register .actions,
+.register .foot {
+  flex-wrap: wrap;
+}
+.register .toolbar {
+  justify-content: space-between;
+}
+.register button[aria-pressed="true"] {
+  background: var(--light);
+  color: var(--accent);
+}
+.reg-batch {
+  border-top: 1px solid var(--line);
+  padding: 18px 20px;
+  overflow-wrap: anywhere;
+}
+.reg-head,
+.reg-cost {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.reg-head > div {
+  min-width: 80px;
+}
+.reg-head > div:first-child {
+  flex: 1.4;
+  min-width: min(176px, 100%);
+}
+.reg-head > div:not(:first-child):not(.actions) {
+  flex: 1;
+  min-width: 86px;
+}
+.reg-cost {
+  margin: 18px 0;
+  justify-content: flex-start;
+  gap: 4%;
+}
+.reg-cost > div {
+  min-width: 135px;
+}
+.reg-cost strong {
+  font-size: 19px;
+  font-weight: 550;
+}
+.reg-head strong {
+  font-size: 15px;
+}
+.reg-head button {
+  min-height: 32px;
+  padding: 6px 11px;
+  font-size: 13px;
+}
+.reg-batch summary {
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  width: fit-content;
+  margin: 12px 0 0;
+}
+.reg-batch details[open] summary {
+  margin-bottom: 14px;
+}
+.reg-batch .reg-note {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.register .stats b,
+.reg-sheet {
+  overflow-wrap: anywhere;
+}
+.reg-sheet input,
+.reg-sheet select,
+.reg-sheet label,
+.reg-sheet .fields {
+  min-width: 0;
+  width: 100%;
+}
+.reg-sheet .ledger,
+.reg-sheet footer {
+  margin: 0;
+}
+@media (min-width: 981px) {
+  aside nav {
+    gap: 2px;
+  }
+  aside nav button {
+    min-height: 35px;
+    padding-block: 7px;
+  }
+  aside .logo,
+  aside .identity {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 720px) {
+  .reg-batch {
+    padding: 15px;
+  }
+  .reg-head {
+    gap: 12px;
+  }
+  .reg-cost {
+    display: grid;
+    gap: 12px;
+  }
+  .reg-head > div:first-child {
+    flex-basis: 100%;
+  }
+  .reg-sheet .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .register .stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .register .search {
+    min-width: 130px;
+  }
+  .register .tag {
+    white-space: normal;
+  }
+  .register .actions {
+    max-width: 100%;
+  }
+}

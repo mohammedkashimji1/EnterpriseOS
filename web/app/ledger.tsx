@@ -4,7 +4,9 @@ import { api, money, day, type Order } from "./data";
 type Entry = {
   invoice: string;
   order_id: string;
-  kind: "post" | "reverse";
+  kind: "post" | "reverse" | "credit" | "credit_reversal";
+  credit_id?: string;
+  return_id?: string;
   login: string;
   amount: number;
   stamp: string;
@@ -32,6 +34,14 @@ export function Ledger({ orders }: { orders: Order[] }) {
   const recorded = new Set(entries.map((e) => e.invoice));
   const reversed = new Set(
     entries.filter((e) => e.kind === "reverse").map((e) => e.invoice),
+  );
+  const undone = new Set(
+    entries.filter((e) => e.kind === "credit_reversal").map((e) => e.credit_id),
+  );
+  const credited = new Set(
+    entries
+      .filter((e) => e.kind === "credit" && !undone.has(e.credit_id))
+      .map((e) => e.invoice),
   );
   const eligible = orders.filter(
     (o) => o.status === "Approved" && !recorded.has(o.invoice!),
@@ -64,7 +74,7 @@ export function Ledger({ orders }: { orders: Order[] }) {
     <div className="stack">
       <section className="stats finance">
         <article>
-          <span>Inventory · Debit</span>
+          <span>Net purchases · Debit</span>
           <b>{money(net)}</b>
           <small>1200 · Purchase journal</small>
         </article>
@@ -86,7 +96,13 @@ export function Ledger({ orders }: { orders: Order[] }) {
             {reverse ? "Reverse entry" : "Post purchase"} · {selected.invoice}
           </h2>
           <p>
-            {selected.supplier} · {selected.id}
+            {selected.supplier} · {selected.id}{" "}
+            {selected.returned_value > 0 && (
+              <small>
+                Returned goods · {money(selected.returned_value)}. Supplier
+                credits are posted separately.
+              </small>
+            )}
           </p>
           <div className="ledger">
             <div>
@@ -179,12 +195,24 @@ export function Ledger({ orders }: { orders: Order[] }) {
             </thead>
             <tbody>
               {entries.map((e) => (
-                <tr key={e.invoice + e.kind}>
+                <tr key={JSON.stringify([e.invoice, e.kind, e.credit_id])}>
                   <td>
-                    {e.invoice}
+                    {e.credit_id || e.invoice}
+                    {e.credit_id && (
+                      <small>
+                        {e.invoice} · {e.return_id}
+                      </small>
+                    )}
                     <small>
-                      {e.kind === "post" ? "Purchase" : "Reversal"} ·{" "}
-                      {day(e.stamp)}
+                      {
+                        {
+                          post: "Purchase",
+                          reverse: "Reversal",
+                          credit: "Supplier credit",
+                          credit_reversal: "Credit reversal",
+                        }[e.kind]
+                      }{" "}
+                      · {day(e.stamp)}
                     </small>
                     {e.note && <small>{e.note}</small>}
                   </td>
@@ -204,7 +232,9 @@ export function Ledger({ orders }: { orders: Order[] }) {
                   <td>{e.login}</td>
                   <td>
                     {e.kind === "post" &&
-                      (reversed.has(e.invoice) ? (
+                      (credited.has(e.invoice) ? (
+                        <small>Reverse credits first</small>
+                      ) : reversed.has(e.invoice) ? (
                         "Reversed"
                       ) : (
                         <button
