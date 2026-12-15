@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>EnterpriseOS · Offline preview</title>
+<title>EnterpriseOS · Production and supply · 0.3</title>
 <style>
 * {
   box-sizing: border-box;
@@ -800,6 +800,17 @@ nav button{flex-shrink:0}
 #main h2.toolbar{font-size:16px}
 @media(max-width:980px){.logo small,.title a{display:block}}
 @media(max-width:480px){.stats b{font-size:18px}.stats article{min-width:0}.stats small{font-size:11px}#info td,#info th{font-size:11px}#info td{overflow-wrap:anywhere}.panel.plan .fields{padding:16px}.title{gap:8px}}
+
+.title .restart{display:none}.restart{font-size:13px}
+aside{overflow-y:auto}
+#reserve{padding:20px;display:grid;align-items:end;gap:20px;grid-template-columns:1fr 160px auto}
+#reserve h2{margin-top:4px}#reserve p{font-size:12px;margin-top:4px}
+#allocation .foot{display:block;line-height:1.6}
+.op button:disabled{cursor:default}
+#main .actions button{min-height:32px;padding:5px 10px;font-size:13px}
+#info p{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:980px){.title .restart{display:flex}}
+@media(max-width:740px){#reserve{grid-template-columns:1fr 1fr;gap:12px;padding:16px}#reserve>div{grid-column:1/-1}.toolbar{flex-wrap:wrap}}
 </style>
 </head>
 <body>
@@ -811,9 +822,9 @@ nav button{flex-shrink:0}
   <div class="identity"><b>AW</b><div>Offline preview<small>Fictional records</small></div></div>
 </aside>
 <main>
-  <header class="bar"><span>Workspace &nbsp; / &nbsp; <b>Aero Works</b></span><div><small><i></i>Offline demo</small><a href="">Reset demo</a></div></header>
+  <header class="bar"><span>Workspace &nbsp; / &nbsp; <b>Aero Works</b></span><div><small><i></i>Offline demo</small><button type="button" class="link restart" data-reset>Reset demo</button></div></header>
   <div class="content">
-    <div class="title"><div><h1 id="title">EnterpriseOS</h1><p id="subtitle"></p></div><a href="">Reset demo</a></div>
+    <div class="title"><div><h1 id="title">EnterpriseOS</h1><p id="subtitle"></p></div><button type="button" class="link restart" data-reset>Reset demo</button></div>
     <noscript>Open this file in Chrome or Edge with JavaScript enabled to explore the sample workspace.</noscript>
     <div id="message" aria-live="polite"></div>
     <div id="main"></div>
@@ -832,6 +843,8 @@ function startDemo(seed,doc){
     ["Build planner","See how available parts affect your production target.","M3 21V3h4l1 10 6-4v4l7-4v12z M8 17h1 M13 17h1 M18 17h1"],
     ["Invoice review","Compare each invoice with the agreed price and receipts.","M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2z M9 10h6 M9 14h4"],
     ["Purchase journal","Review approved purchases and post balanced sample entries.","M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14"]
+    ,["Production orders","Reserve components and record completed builds.","M6 5H4v16h16V5h-2 M8 3h8v4H8z M8 14l3 3 5-6"],
+    ["Suppliers","Compare promised dates with completed deliveries.","M3 3v18h18 M8 17v-6 M13 17V5 M18 17V9"]
   ];
   const $=id=>doc.getElementById(id);
   const icon=d=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="${d}"/></svg>`;
@@ -843,7 +856,7 @@ function startDemo(seed,doc){
   const orders=seed.map(([id,supplier,days,sku,name,qty,price,received,bill],index)=>{
     const due=new Date(today);
     due.setDate(today.getDate()+days);
-    return {id,index,supplier,sku,name,qty,price,received,bill,approved:id==="PO-1037",posted:false,reversed:false,
+    return {id,index,days,supplier,sku,name,qty,price,received,bill,approved:id==="PO-1037",posted:false,reversed:false,
       due:due.toLocaleDateString("en-GB",{day:"numeric",month:"short"}),invoice:bill?"INV-"+id.slice(3):"—"};
   });
   const gap=o=>o.qty-o.received;
@@ -852,7 +865,82 @@ function startDemo(seed,doc){
   const status=o=>!o.bill?"Awaiting invoice":o.approved?"Approved":gap(o)||o.bill!==o.price?"On hold":"Ready";
   const variance=o=>o.qty*o.bill-receivedValue(o);
   const entries=[];
-  const capacity=()=>Math.min(...orders.filter(o=>bom[o.sku]).map(o=>Math.floor(o.received/bom[o.sku])));
+
+  const jobs=[];
+  const count=state=>sum(jobs,j=>j.state===state?j.units:0);
+  const used=(o,state)=>(bom[o.sku]||0)*count(state);
+  const physical=o=>o.received-used(o,"Completed");
+  const available=o=>physical(o)-used(o,"Reserved");
+  const capacity=()=>Math.min(...orders.filter(o=>bom[o.sku]).map(o=>Math.floor(available(o)/bom[o.sku])));
+  let proposed=10;
+  function reserve(n){
+    if(!Number.isSafeInteger(n)||n<1||n>capacity())return false;
+    jobs.unshift({id:"MO-"+(1001+jobs.length),units:n,state:"Reserved",reason:""});
+    return true;
+  }
+  function transition(job,next,reason=""){
+    if(!job||!["Completed","Cancelled","Reversed"].includes(next))return false;
+    if(job.state!==(next==="Reversed"?"Completed":"Reserved"))return false;
+    if(next!=="Completed"&&!reason.trim())return false;
+    job.state=next; job.reason=reason.trim(); return true;
+  }
+  function production(){
+    const active=jobs.filter(j=>j.state==="Reserved");
+    const card=stats([["Available capacity",units(capacity()),"Aero task chairs"],["Reserved orders",active.length,units(count("Reserved"))+" units planned"],["Finished units",units(count("Completed")),"After any reversals"]]);
+    const buttons=(j,i)=>j.state==="Reserved"?`<div class="actions"><button data-job="${i}" data-action="Completed">Complete</button><button data-job="${i}" data-action="Cancelled">Cancel</button></div>`:j.state==="Completed"?`<button data-job="${i}" data-action="Reversed">Reverse</button>`:"—";
+    return card+`<section class="panel op">
+      <form id="reserve"><div><small>Production order · MO-${1001+jobs.length}</small><h2>Aero task chair</h2><p>Revision A</p></div>
+      <label>Units to build<input type="number" id="buildqty" min="1" max="1000000" step="1" required value="${proposed}"></label>
+      <button class="primary" id="reserveBtn">Reserve parts</button></form>
+      <div id="allocation"></div></section>
+      <section class="panel ledger"><div class="toolbar"><h2>Production register</h2><button class="link" data-view="2">View inventory</button></div>`+
+      (jobs.length?table(["Order","Units","Status","Action"],jobs.map((j,i)=>row([linkJob(j,i),units(j.units),`<span class="tag ${j.state==="Reserved"?"Ready":j.state==="Completed"?"Approved":"Awaiting"}"><i></i>${j.state}</span>`,buttons(j,i)]))):`<div class="empty">Reserve parts above to start your first production order.</div>`)+`</section>`;
+  }
+  const linkJob=(j,i)=>`<button class="link" data-job="${i}" data-action="Details">${j.id}</button>`;
+  function allocation(){
+    const n=Number($("buildqty").value);
+    const valid=Number.isSafeInteger(n)&&n>0&&n<=1000000;
+    $("reserveBtn").disabled=!valid||n>capacity();
+    $("allocation").innerHTML=table(["Component","Available","Required","After reservation"],orders.filter(o=>bom[o.sku]).map(o=>{
+      const need=n*bom[o.sku],left=available(o)-need;
+      return row([o.name,units(available(o)),valid?units(need):"—",!valid?"—":left<0?`<span class="red">${units(-left)} short</span>`:units(left)]);
+    }))+`<p class="foot">${!valid?"Enter a positive whole number.":n>capacity()?"Resolve the shortages before reserving.":"Reserving parts holds them for this order. Completing the build deducts them from stock."}</p>`;
+  }
+  function editJob(index,next){
+    const job=jobs[index];
+    if(!job)return;
+    const labels={Completed:"Complete build",Cancelled:"Release reservation",Reversed:"Reverse completion",Details:"Order details"};
+    const explain={Completed:"Deduct the reserved parts and add finished units.",Cancelled:"Release the reservation without consuming any parts.",Reversed:"Return parts to stock and remove the finished units.",Details:"Aero task chair · Revision A"};
+    $("order").textContent=job.id+" · "+labels[next];
+    $("info").innerHTML=`<div class="split"><h2>${job.units} chairs</h2><span>${job.state}</span></div><p>${explain[next]}</p>`+table(["Component","Units"],orders.filter(o=>bom[o.sku]).map(o=>row([o.name,units(job.units*bom[o.sku])])))+
+      (next==="Details"?`<p class="hint" id="reasonText"></p>`:next==="Completed"?"":`<label class="hint">Reason<input id="reason" required maxlength="80" pattern=".*\\S.*"></label>`)+
+      `<footer><button type="button" id="dismiss">Close</button>${next==="Details"?"":`<button class="primary">${labels[next]}</button>`}</footer>`;
+    if(next==="Details")$("reasonText").textContent=job.reason;
+    $("dismiss").onclick=()=>$("detail").close();
+    $("info").onsubmit=e=>{
+      e.preventDefault();
+      if(next==="Details")return;
+      if(transition(job,next,next==="Completed"?"":$("reason").value)){
+        $("detail").close();render();$("message").textContent=job.id+" · "+job.state;
+      }
+    };
+    $("detail").showModal();
+  }
+  function suppliers(){
+    const completed=orders.filter(o=>!gap(o));
+    const onTime=completed.filter(o=>o.days>=0).length;
+    const overdue=orders.filter(o=>o.days<0&&gap(o)).length;
+    const todayLabel=today.toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+    const rows=[...orders].sort((a,b)=>a.days-b.days).map(o=>{
+      const pending=gap(o);
+      const state=o.days<0?-o.days+(pending?"d overdue":"d late"):pending?"Open":"On time";
+      return row([o.supplier,link(o,o.id),o.due,pending?units(pending)+" outstanding":todayLabel,`<span class="tag ${o.days<0?"On":pending?"Ready":"Approved"}"><i></i>${state}</span>`]);
+    });
+    return stats([["On time",completed.length?Math.round(onTime*100/completed.length)+"%":"—",onTime+" of "+completed.length+" completed orders"],["Overdue",overdue,"Open past the due date"],["Suppliers",new Set(orders.map(o=>o.supplier)).size,"Aero Works"]])+
+      `<section class="panel"><div class="toolbar"><h2>Supplier performance</h2><small>As of ${todayLabel}</small></div>${table(["Supplier","Order","Promised","Delivered in full","Delivery"],rows)}</section>
+      <article class="ledger"><h2>Delay forecasts</h2><p>This sample has too little history for a reliable forecast. In the full app, estimates appear after the model beats the historical late rate on earlier orders.</p></article>`;
+  }
+
   let view=0,target=200;
   function change(o,op,n){
     if(op==="receive" && Number.isSafeInteger(n) && n>0 && n<=gap(o)) o.received+=n;
@@ -880,8 +968,8 @@ function startDemo(seed,doc){
       <div class="build"><div><small>Target</small><b>${units(target)}</b></div><div><small>Can build now</small><b>${units(Math.min(target,cap))}</b></div><div><small>Shortfall</small><b>${units(Math.max(0,target-cap))}</b></div></div>
       ${table(["Component","Per chair","Required","Available","Short","On order"],parts.map(o=>{
         const required=target*bom[o.sku];
-        return row([o.name,bom[o.sku],units(required),units(o.received),units(Math.max(0,required-o.received)),gap(o)?link(o,units(gap(o))+" inbound"):"—"]);
-      }))}<p class="hint">Capacity at current stock is ${units(cap)} chairs. This calculation doesn’t consume parts.</p></section>`;
+        return row([o.name,bom[o.sku],units(required),units(available(o)),units(Math.max(0,required-available(o))),gap(o)?link(o,units(gap(o))+" inbound"):"—"]);
+      }))}<p class="hint">Capacity at current stock is ${units(cap)} chairs. Reserved and consumed parts are excluded.</p><div class="toolbar"><button data-plan="true" class="primary" ${cap<target?"disabled":""}>Prepare production order</button></div></section>`;
   }
   function journal(){
     const waiting=orders.filter(o=>o.approved&&!o.posted);
@@ -899,13 +987,13 @@ function startDemo(seed,doc){
     const billed=orders.filter(o=>o.bill), all=sum(orders,value), received=sum(orders,receivedValue);
     const cards=view===0?[["Order value",money(all),"6 purchase orders"],["Received value",money(received),Math.round(received/all*100)+"% received"],["Open deliveries",incoming.length,units(sum(incoming,gap))+" units outstanding"],["Invoices on hold",held.length,money(sum(held,o=>Math.abs(variance(o))))+" absolute variance"]]:
       view===1?[["Open deliveries",incoming.length,"Orders with parts inbound"],["Units outstanding",units(sum(incoming,gap)),"Across all items"],["Components",orders.length,"Tracked in inventory"]]:
-      view===2?[["Stock value",money(received),"At agreed prices"],["On hand",units(sum(orders,o=>o.received)),"Units received"],["Incoming",units(sum(incoming,gap)),"Units on order"]]:
+      view===2?[["Stock value",money(sum(orders,o=>physical(o)*o.price)),"Parts on hand"],["On hand",units(sum(orders,physical)),units(sum(orders,o=>used(o,"Reserved")))+" reserved"],["Incoming",units(sum(incoming,gap)),"Units on order"]]:
       ["On hold","Ready","Approved"].map(s=>{const group=billed.filter(o=>status(o)===s);return [s,group.length,money(sum(group,o=>o.bill*o.qty))+" invoiced"]});
     const items=view===1?incoming:view===4?billed:orders;
-    const headers=view===1?["Order","Supplier","Due","Outstanding","Action"]:view===2?["SKU","Component","On hand","Incoming","Value"]:view===4?["Invoice","Supplier","Billed","Variance","Status"]:["Order","Supplier","Due","Order value","Received","Status"];
+    const headers=view===1?["Order","Supplier","Due","Outstanding","Action"]:view===2?["SKU","Component","On hand","Reserved","Available","Consumed","Incoming","Value"]:view===4?["Invoice","Supplier","Billed","Variance","Status"]:["Order","Supplier","Due","Order value","Received","Status"];
     const rows=items.map(o=>{
       const cells=view===1?[link(o,o.id),o.supplier,o.due,units(gap(o)),link(o,"Receive")]:
-        view===2?[link(o,o.sku),o.name,units(o.received),units(gap(o)),money(receivedValue(o))]:
+        view===2?[link(o,o.sku),o.name,units(physical(o)),units(used(o,"Reserved")),units(available(o)),units(used(o,"Completed")),units(gap(o)),money(physical(o)*o.price)]:
         view===4?[link(o,o.invoice),o.supplier,money(o.bill*o.qty),money(variance(o)),tag(o)]:
         [link(o,o.id),o.supplier,o.due,money(value(o)),`${units(o.received)} / ${units(o.qty)}`,tag(o)];
       return `<tr class="clickable" data-id="${o.index}">${cells.map(cell).join("")}</tr>`;
@@ -913,10 +1001,21 @@ function startDemo(seed,doc){
     return stats(cards)+`<section class="panel"><div class="toolbar"><input type="search" aria-label="Search records" id="search" placeholder="Search orders, suppliers or parts"><small id="count">${items.length} records</small></div>${table(headers,rows)}<div class="foot" id="hint">${items.length?"Select a row to view details.":"All orders received."}</div></section>`;
   }
   function render(){
-    $("nav").innerHTML=links.map(([label,,path],index)=>`<button class="${view===index?"active":""}" data-view="${index}">${icon(path)}${label}</button>`).join("");
+    $("nav").innerHTML=[0,1,2,3,6,7,4,5].map(index=>{const [label,,path]=links[index];return `<button class="${view===index?"active":""}" data-view="${index}">${icon(path)}${label}</button>`}).join("");
     $("title").textContent=links[view][0];
     $("subtitle").textContent=links[view][1];
-    $("main").innerHTML=view===3?plan():view===5?journal():list();
+    $("main").innerHTML=view===3?plan():view===5?journal():view===6?production():view===7?suppliers():list();
+    if(view===6){
+      $("buildqty").oninput=allocation;
+      allocation();
+      $("reserve").onsubmit=e=>{
+        e.preventDefault();
+        if(!reserve(Number($("buildqty").value)))return;
+        proposed=Math.max(1,Math.min(10,capacity()));
+        render();
+        $("message").textContent=jobs[0].id+" · Parts reserved";
+      };
+    }
     if(view===3)$("calculator").onsubmit=e=>{e.preventDefault();target=Number($("target").value);render()};
     if([0,1,2,4].includes(view))$("search").oninput=e=>{
       const text=e.target.value.trim().toLowerCase();let hits=0;
@@ -950,13 +1049,21 @@ function startDemo(seed,doc){
     $("detail").showModal();
   }
   doc.addEventListener("click",e=>{
-    const el=e.target.closest("[data-view],[data-id]");
+    const el=e.target.closest("[data-view],[data-id],[data-job],[data-plan],[data-reset]");
     if(!el)return;
+    if(el.dataset.reset!==undefined){
+      for(const o of orders){
+        o.received=seed[o.index][7];o.approved=o.id==="PO-1037";o.posted=false;o.reversed=false;
+      }
+      entries.length=0;jobs.length=0;target=200;proposed=10;$("message").textContent="";render();return;
+    }
+    if(el.dataset.job!==undefined){editJob(Number(el.dataset.job),el.dataset.action);return}
+    if(el.dataset.plan!==undefined){proposed=target;view=6;$("message").textContent="";render();return}
     if(el.dataset.view!==undefined){view=Number(el.dataset.view);$("message").textContent="";render()}
     else detail(orders[el.dataset.id]);
   });
   render();
-  return {orders,change,capacity,status,entries,variance};
+  return {orders,change,capacity,status,entries,variance,jobs,reserve,transition,physical,available};
 }
 startDemo([
   [

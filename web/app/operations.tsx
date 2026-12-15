@@ -173,7 +173,7 @@ export function Production({
                     onChange={(e) => setId(e.target.value.toUpperCase())}
                     required
                     maxLength={32}
-                    pattern="[A-Z0-9][-A-Z0-9_.]*"
+                    pattern="[A-Z0-9][A-Z0-9_.\-]*"
                     placeholder="MO-1001"
                   />
                 </label>
