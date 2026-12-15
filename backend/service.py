@@ -1,7 +1,7 @@
 """All mutations take place in the caller's transaction."""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -107,10 +107,17 @@ def add_document(c, oid, doc, invoice=False):
         delivered = getattr(doc, "delivered_on", None) or business_day(stamp)
         if not business_day(order["created_at"]) <= delivered <= business_day(stamp):
             raise Conflict("Delivery must be between the order date and today (IST).")
-        run(c, """INSERT INTO org_receipts(org,id,order_id,created_at,delivered_on)
+        run(
+            c,
+            """INSERT INTO org_receipts(org,id,order_id,created_at,delivered_on)
                 VALUES (:org,:id,:oid,:stamp,:delivered)""",
-            id=doc.id, oid=oid, stamp=stamp,
-            delivered=delivered if c.dialect.name == "postgresql" else delivered.isoformat())
+            id=doc.id,
+            oid=oid,
+            stamp=stamp,
+            delivered=delivered
+            if c.dialect.name == "postgresql"
+            else delivered.isoformat(),
+        )
     for part in doc.lines:
         if part.sku not in lines:
             raise Conflict(f"{part.sku} is not on this order.")
@@ -278,16 +285,22 @@ def workspace(c):
             item["value"] += line["received"] * line["price"]
     for item in stock.values():
         item.update(reserved=0, consumed=0)
-    for line in rows(c, """SELECT r.sku,b.state,SUM(r.units) AS qty FROM org_requirements r
+    for line in rows(
+        c,
+        """SELECT r.sku,b.state,SUM(r.units) AS qty FROM org_requirements r
         JOIN org_builds b ON b.org=r.org AND b.id=r.job WHERE r.org=:org
-        AND b.state IN ('Reserved','Completed') GROUP BY r.sku,b.state"""):
+        AND b.state IN ('Reserved','Completed') GROUP BY r.sku,b.state""",
+    ):
         key = "reserved" if line["state"] == "Reserved" else "consumed"
         stock[line["sku"]][key] = int(line["qty"])
-    for line in rows(c, """SELECT i.sku,i.units,l.price FROM org_issues i
+    for line in rows(
+        c,
+        """SELECT i.sku,i.units,l.price FROM org_issues i
         JOIN org_builds b ON b.org=i.org AND b.id=i.job
         JOIN org_receipts r ON r.org=i.org AND r.id=i.receipt_id
         JOIN org_order_lines l ON l.org=i.org AND l.order_id=r.order_id AND l.sku=i.sku
-        WHERE i.org=:org AND b.state='Completed'"""):
+        WHERE i.org=:org AND b.state='Completed'""",
+    ):
         stock[line["sku"]]["value"] -= line["units"] * line["price"]
     for item in stock.values():
         item["on_hand"] = item["received"] - item["consumed"]

@@ -29,6 +29,8 @@ import {
   Users,
   Settings,
   LogOut,
+  ClipboardCheck,
+  ChartNoAxesColumn,
 } from "lucide-react";
 import {
   api,
@@ -46,6 +48,7 @@ import {
 import { NewDocument, RecordForm } from "./forms";
 
 import { Gate, Account, Team, roles } from "./access";
+import { Production, Suppliers, type Selection } from "./operations";
 import { Ledger } from "./ledger";
 const views = [
   [
@@ -54,7 +57,11 @@ const views = [
     "Manage orders, deliveries and supplier invoices.",
   ],
   ["Deliveries", Truck, "Track incoming parts and record partial shipments."],
-  ["Inventory", Boxes, "Received quantities and their value at agreed prices."],
+  [
+    "Inventory",
+    Boxes,
+    "Track stock on hand, active reservations and incoming parts.",
+  ],
   [
     "Build planner",
     Factory,
@@ -76,6 +83,16 @@ const views = [
     "Manage employee roles, activation codes and access history.",
   ],
   ["Workspace", Settings, "Manage your company and account."],
+  [
+    "Production orders",
+    ClipboardCheck,
+    "Reserve components and record completed builds.",
+  ],
+  [
+    "Suppliers",
+    ChartNoAxesColumn,
+    "Compare delivery dates with the dates promised on purchase orders.",
+  ],
 ] as const;
 type Mode = "order" | "design" | "detail" | "bill" | "receive" | "approve";
 const filters = [
@@ -250,7 +267,13 @@ function Detail({
   );
 }
 
-function Planner({ data }: { data: Workspace }) {
+function Planner({
+  data,
+  queue,
+}: {
+  data: Workspace;
+  queue: (s: Selection) => void;
+}) {
   const [target, setTarget] = useState("200"),
     [which, setWhich] = useState(0);
   const design = data.designs[which] || data.designs[0];
@@ -327,7 +350,7 @@ function Planner({ data }: { data: Workspace }) {
               <b>{num(+target - plan.feasible)}</b>
             </div>
             <div>
-              <small>Maximum with current stock</small>
+              <small>Maximum from available stock</small>
               <b>{num(plan.capacity)}</b>
             </div>
           </div>
@@ -339,7 +362,7 @@ function Planner({ data }: { data: Workspace }) {
                     "Component",
                     "Per unit",
                     "Needed",
-                    "In stock",
+                    "Available",
                     "Short now",
                     "Incoming",
                     "Still to buy",
@@ -357,7 +380,7 @@ function Planner({ data }: { data: Workspace }) {
                     </td>
                     <td>{p.per_unit}</td>
                     <td>{num(p.required)}</td>
-                    <td>{num(p.received)}</td>
+                    <td>{num(p.available)}</td>
                     <td className={p.short ? "red" : ""}>{num(p.short)}</td>
                     <td>{num(p.inbound)}</td>
                     <td>{num(p.to_buy)}</td>
@@ -367,10 +390,24 @@ function Planner({ data }: { data: Workspace }) {
             </table>
           </div>
           <p className="hint">
-            This estimate uses all received stock and assumes no prior
-            consumption. Incoming units reduce what you need to buy, but cannot
-            be used until received.
+            Capacity excludes reserved and consumed parts. Incoming units count
+            only after receipt.
           </p>
+          <footer className="plan-action">
+            <button
+              className="primary"
+              disabled={plan.feasible !== Number(target)}
+              onClick={() =>
+                queue({
+                  model: design.model,
+                  revision: design.revision,
+                  quantity: Number(target),
+                })
+              }
+            >
+              Prepare production order <ArrowRight />
+            </button>
+          </footer>
         </>
       )}
     </section>
@@ -449,7 +486,10 @@ function Dashboard({ user }: { user: User }) {
     finance,
     can("manage"),
     true,
+    can("stock"),
+    can("read"),
   ];
+  const [selection, setSelection] = useState<Selection>();
   async function signOut() {
     try {
       await api("auth/logout", {});
@@ -488,6 +528,7 @@ function Dashboard({ user }: { user: User }) {
   }, [notice]);
   function go(i: number) {
     setView(i);
+    setSelection(undefined);
     setFilter(0);
     setSearch("");
     setError("");
@@ -592,8 +633,9 @@ function Dashboard({ user }: { user: User }) {
           </div>
         </div>
         <nav>
-          {views.map(
-            ([title, Icon], i) =>
+          {[0, 1, 2, 3, 8, 9, 4, 5, 6, 7].map((i) => {
+            const [title, Icon] = views[i];
+            return (
               visibleTabs[i] && (
                 <button
                   key={title}
@@ -603,10 +645,16 @@ function Dashboard({ user }: { user: User }) {
                 >
                   <Icon />
                   {title}
+                  {i === 8 && data.jobs.some((j) => j.state === "Reserved") && (
+                    <em>
+                      {data.jobs.filter((j) => j.state === "Reserved").length}
+                    </em>
+                  )}
                   {i === 4 && held.length > 0 && <em>{held.length}</em>}
                 </button>
-              ),
-          )}
+              )
+            );
+          })}
         </nav>
         <div className="identity">
           <b>
@@ -764,14 +812,30 @@ function Dashboard({ user }: { user: User }) {
               ))}
             </section>
           )}
-          {view === 7 ? (
+          {view === 8 ? (
+            <Production data={data} selection={selection} reload={reload} />
+          ) : view === 9 && data.suppliers ? (
+            <Suppliers
+              report={data.suppliers}
+              inspect={(id) => {
+                const order = orders.find((o) => o.id === id);
+                if (order) select(order);
+              }}
+            />
+          ) : view === 7 ? (
             <Account user={user} />
           ) : view === 6 ? (
             <Team user={user} />
           ) : view === 5 ? (
             <Ledger orders={orders} />
           ) : view === 3 ? (
-            <Planner data={data} />
+            <Planner
+              data={data}
+              queue={(s) => {
+                go(8);
+                setSelection(s);
+              }}
+            />
           ) : (
             <section className="panel">
               <div className="toolbar">
@@ -813,9 +877,12 @@ function Dashboard({ user }: { user: User }) {
                         {[
                           "Part",
                           "SKU",
-                          "In stock",
+                          "On hand",
+                          "Reserved",
+                          "Available",
+                          "Consumed",
                           "Incoming",
-                          ...(finance ? ["Received value"] : []),
+                          ...(finance ? ["Stock value"] : []),
                         ].map((t) => (
                           <th key={t}>{t}</th>
                         ))}
@@ -826,7 +893,12 @@ function Dashboard({ user }: { user: User }) {
                         <tr key={s.sku}>
                           <td>{s.name}</td>
                           <td>{s.sku}</td>
-                          <td>{num(s.received)}</td>
+                          <td>{num(s.on_hand)}</td>
+                          <td>{num(s.reserved)}</td>
+                          <td>
+                            <strong>{num(s.available)}</strong>
+                          </td>
+                          <td>{num(s.consumed)}</td>
                           <td>{num(s.inbound)}</td>
                           {finance && <td>{money(s.value)}</td>}
                         </tr>
@@ -976,7 +1048,12 @@ function Dashboard({ user }: { user: User }) {
               />
             )}
             {order && (modal === "bill" || modal === "receive") && (
-              <RecordForm order={order} bill={modal === "bill"} save={save} />
+              <RecordForm
+                today={data.today}
+                order={order}
+                bill={modal === "bill"}
+                save={save}
+              />
             )}
             {order && modal === "approve" && (
               <>

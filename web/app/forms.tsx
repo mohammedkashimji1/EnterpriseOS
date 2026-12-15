@@ -205,10 +205,12 @@ export function NewDocument({
 
 export function RecordForm({
   order,
+  today,
   bill,
   save,
 }: {
   order: Order;
+  today: string;
   bill: boolean;
   save: Submit;
 }) {
@@ -228,6 +230,9 @@ export function RecordForm({
     setNotice("");
     void save("orders/" + order.id + (bill ? "/invoices" : "/receipts"), {
       id: orderKey(String(f.get("id"))),
+      ...(!bill && f.get("delivered_on")
+        ? { delivered_on: String(f.get("delivered_on")) }
+        : {}),
       lines: parts,
     });
   }
@@ -240,6 +245,18 @@ export function RecordForm({
         {bill ? "Final invoice number" : "Goods receipt number"}
         <input name="id" {...idField} placeholder={bill ? "INV-…" : "GRN-…"} />
       </label>
+      {!bill && (
+        <label style={{ marginTop: 12 }}>
+          Actual delivery date (IST)
+          <input
+            name="delivered_on"
+            type="date"
+            defaultValue={today}
+            max={today}
+            required
+          />
+        </label>
+      )}
       <p className="hint">
         {bill
           ? "Check every price and quantity against the supplier’s invoice. Only one final invoice is supported."

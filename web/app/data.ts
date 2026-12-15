@@ -14,7 +14,13 @@ export type Order = {
   status: string;
   invoice: string | null;
   lines: Part[];
-  receipts: { id: string; units: number; sku: string; created_at: string }[];
+  receipts: {
+    delivered_on: string | null;
+    id: string;
+    units: number;
+    sku: string;
+    created_at: string;
+  }[];
   issues: string[];
   variance: number | null;
   ordered_value: number;
@@ -24,7 +30,57 @@ export type Order = {
   created_at: string;
   invoice_at: string | null;
 };
+export type Job = {
+  id: string;
+  model: string;
+  revision: string;
+  quantity: number;
+  state: "Reserved" | "Completed" | "Cancelled" | "Reversed";
+  creator: string;
+  created_at: string;
+  updated_at: string;
+  updated_by: string;
+  reason: string;
+  parts: {
+    sku: string;
+    name: string;
+    units: number;
+    lots: { id: string; units: number }[];
+  }[];
+};
+export type SupplyReport = {
+  today: string;
+  model: {
+    training: number;
+    tested: number;
+    enabled: boolean;
+    brier: number | null;
+    baseline: number | null;
+  };
+  suppliers: {
+    supplier: string;
+    completed: number;
+    on_time: number;
+    open: number;
+    overdue: number;
+    late_days: number;
+  }[];
+  deliveries: {
+    id: string;
+    supplier: string;
+    due: string;
+    delivered: string | null;
+    pending: number;
+    estimated: boolean;
+    delay: number | null;
+    risk: number | null;
+  }[];
+};
 export type Stock = {
+  reserved: number;
+  consumed: number;
+  on_hand: number;
+  available: number;
   sku: string;
   name: string;
   price: number;
@@ -52,6 +108,9 @@ export function scope(user: User | null) {
 }
 export type Workspace = {
   user: User;
+  today: string;
+  jobs: Job[];
+  suppliers: SupplyReport | null;
   orders: Order[];
   stock: Stock[];
   designs: Design[];

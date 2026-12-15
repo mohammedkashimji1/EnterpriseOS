@@ -6,6 +6,7 @@ on:
       - "backend/**"
       - "tests/**"
       - "web/**"
+      - "EnterpriseOS-Preview.html"
       - "requirements*.txt"
       - ".github/workflows/checks.yml"
 permissions:
@@ -15,24 +16,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements-postgres.txt
       - run: python -m unittest -v
+      - name: Check PostgreSQL through a local socket
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          db="$RUNNER_TEMP/test-cluster"
+          initdb -D "$db" --auth-host=reject --auth-local=peer -U "$USER"
+          pg_ctl -D "$db" -l "$RUNNER_TEMP/postgres.log" -o "-k $RUNNER_TEMP -h ''" -w start
+          trap 'pg_ctl -D "$db" -m fast -w stop' EXIT
+          ENTERPRISEOS_TEST_POSTGRES="postgresql+psycopg:///postgres?host=$RUNNER_TEMP" python -m unittest -v
   interface:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
       - run: npm --prefix web ci --no-audit --no-fund

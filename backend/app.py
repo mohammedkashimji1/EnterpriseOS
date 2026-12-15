@@ -10,8 +10,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import access, ledger, service, production, suppliers
-from .contracts import Receipt, Build, Confirm, Invoice, Order, Recipe, Reversal
+from . import access, ledger, production, service, suppliers
+from .contracts import Build, Confirm, Invoice, Order, Receipt, Recipe, Reversal
 from .db import ROOT, engine_for, migrate, transaction
 from .demo import seed
 
@@ -162,7 +162,9 @@ def make_app(url=None, demo=False, setup_key=None):
             data = service.workspace(s)
             rights = access.ACCESS[u["role"]]
             data["jobs"] = production.jobs(s) if "stock" in rights else []
-            data["suppliers"] = suppliers.report(data["orders"]) if "read" in rights else None
+            data["suppliers"] = (
+                suppliers.report(data["orders"]) if "read" in rights else None
+            )
             data["today"] = service.business_day()
             data["user"] = access.session_info(s.conn, u)
             data["orders"] = (
@@ -233,23 +235,23 @@ def make_app(url=None, demo=False, setup_key=None):
 
     @api.post("/api/production", status_code=201)
     def reserve(doc: Build, request: Request):
-        with access.authorized(request,"design",True) as (s,u):
-            return production.reserve(s,u,doc)
+        with access.authorized(request, "design", True) as (s, u):
+            return production.reserve(s, u, doc)
 
     @api.post("/api/production/{job}/complete")
     def complete(job: str, doc: Confirm, request: Request):
-        with access.authorized(request,"receive",True) as (s,u):
-            return production.transition(s,u,job,"Completed")
+        with access.authorized(request, "receive", True) as (s, u):
+            return production.transition(s, u, job, "Completed")
 
     @api.post("/api/production/{job}/cancel")
     def cancel(job: str, doc: Reversal, request: Request):
-        with access.authorized(request,"design",True) as (s,u):
-            return production.transition(s,u,job,"Cancelled",doc.reason)
+        with access.authorized(request, "design", True) as (s, u):
+            return production.transition(s, u, job, "Cancelled", doc.reason)
 
     @api.post("/api/production/{job}/reverse")
     def reverse_job(job: str, doc: Reversal, request: Request):
-        with access.authorized(request,"manage",True) as (s,u):
-            return production.transition(s,u,job,"Reversed",doc.reason)
+        with access.authorized(request, "manage", True) as (s, u):
+            return production.transition(s, u, job, "Reversed", doc.reason)
 
     @api.get("/api/ledger")
     def entries(request: Request):
