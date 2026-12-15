@@ -10,8 +10,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import access, ledger, service
-from .contracts import Document, Invoice, Order, Recipe, Reversal
+from . import access, ledger, service, production, suppliers
+from .contracts import Receipt, Build, Confirm, Invoice, Order, Recipe, Reversal
 from .db import ROOT, engine_for, migrate, transaction
 from .demo import seed
 
@@ -34,7 +34,7 @@ def make_app(url=None, demo=False, setup_key=None):
 
     api = FastAPI(
         title="EnterpriseOS",
-        version="0.2.0",
+        version="0.3.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -161,6 +161,9 @@ def make_app(url=None, demo=False, setup_key=None):
         with access.authorized(request) as (s, u):
             data = service.workspace(s)
             rights = access.ACCESS[u["role"]]
+            data["jobs"] = production.jobs(s) if "stock" in rights else []
+            data["suppliers"] = suppliers.report(data["orders"]) if "read" in rights else None
+            data["today"] = service.business_day()
             data["user"] = access.session_info(s.conn, u)
             data["orders"] = (
                 [assigned(o, u) for o in data["orders"]] if "read" in rights else []
@@ -186,7 +189,7 @@ def make_app(url=None, demo=False, setup_key=None):
             return service.orders(s, order.id)[0]
 
     @api.post("/api/orders/{oid}/receipts", status_code=201)
-    def receive(oid: str, receipt: Document, request: Request):
+    def receive(oid: str, receipt: Receipt, request: Request):
         with access.authorized(request, "receive", True) as (s, u):
             service.add_document(s, oid, receipt)
             access.event(s, u, "Delivery received", oid + " / " + receipt.id)
@@ -227,6 +230,26 @@ def make_app(url=None, demo=False, setup_key=None):
             if "finance" not in access.ACCESS[u["role"]]:
                 strip_cost(result["parts"])
             return result
+
+    @api.post("/api/production", status_code=201)
+    def reserve(doc: Build, request: Request):
+        with access.authorized(request,"design",True) as (s,u):
+            return production.reserve(s,u,doc)
+
+    @api.post("/api/production/{job}/complete")
+    def complete(job: str, doc: Confirm, request: Request):
+        with access.authorized(request,"receive",True) as (s,u):
+            return production.transition(s,u,job,"Completed")
+
+    @api.post("/api/production/{job}/cancel")
+    def cancel(job: str, doc: Reversal, request: Request):
+        with access.authorized(request,"design",True) as (s,u):
+            return production.transition(s,u,job,"Cancelled",doc.reason)
+
+    @api.post("/api/production/{job}/reverse")
+    def reverse_job(job: str, doc: Reversal, request: Request):
+        with access.authorized(request,"manage",True) as (s,u):
+            return production.transition(s,u,job,"Reversed",doc.reason)
 
     @api.get("/api/ledger")
     def entries(request: Request):

@@ -66,3 +66,26 @@ ACCESS.extend(
        FOREIGN KEY(org,login) REFERENCES membership(org,login))""",
     ]
 )
+
+# Migration 3: receipt dates, frozen production requirements and lot usage.
+PRODUCTION = [
+    "ALTER TABLE org_receipts ADD COLUMN delivered_on DATE",
+    """CREATE TABLE org_builds(
+        org TEXT NOT NULL REFERENCES companies(id), id TEXT NOT NULL,
+        model TEXT NOT NULL, revision TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0),
+        state TEXT NOT NULL CHECK(state IN ('Reserved','Completed','Cancelled','Reversed')),
+        creator TEXT NOT NULL, created_at TEXT NOT NULL, updated_by TEXT NOT NULL,
+        updated_at TEXT NOT NULL, reason TEXT NOT NULL,
+        PRIMARY KEY(org,id), FOREIGN KEY(org,creator) REFERENCES membership(org,login),
+        FOREIGN KEY(org,updated_by) REFERENCES membership(org,login))""",
+    """CREATE TABLE org_requirements(
+        org TEXT NOT NULL, job TEXT NOT NULL, sku TEXT NOT NULL, units BIGINT NOT NULL CHECK(units>0),
+        PRIMARY KEY(org,job,sku), FOREIGN KEY(org,job) REFERENCES org_builds(org,id),
+        FOREIGN KEY(org,sku) REFERENCES org_products(org,sku))""",
+    """CREATE TABLE org_issues(
+        org TEXT NOT NULL, job TEXT NOT NULL, sku TEXT NOT NULL, receipt_id TEXT NOT NULL,
+        units BIGINT NOT NULL CHECK(units>0), PRIMARY KEY(org,job,sku,receipt_id),
+        FOREIGN KEY(org,job,sku) REFERENCES org_requirements(org,job,sku),
+        FOREIGN KEY(org,receipt_id,sku) REFERENCES org_receipt_lines(org,receipt_id,sku))""",
+    "CREATE INDEX issue_lot ON org_issues(org,receipt_id,sku)",
+]

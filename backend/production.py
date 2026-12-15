@@ -1,0 +1,71 @@
+"""Material commitments and lot-level issues in one company transaction."""
+from .access import event
+from .service import Conflict, Missing, now, plan, rows, run
+
+def lock(s):
+    # SQLite writes already use BEGIN IMMEDIATE. Serialize claims per company.
+    if s.dialect.name=="postgresql":
+        run(s,"SELECT id FROM companies WHERE id=:org FOR UPDATE").one()
+
+def jobs(s):
+    records=rows(s,"SELECT id,model,revision,quantity,state,creator,created_at,updated_by,updated_at,reason FROM org_builds WHERE org=:org ORDER BY updated_at DESC,id")
+    index={r["id"]:dict(r,parts=[]) for r in records}
+    parts={}
+    for p in rows(s,"""SELECT r.job,r.sku,p.name,r.units FROM org_requirements r
+        JOIN org_products p ON p.org=r.org AND p.sku=r.sku WHERE r.org=:org ORDER BY r.sku"""):
+        key=p.pop("job")
+        p["lots"]=[]
+        index[key]["parts"].append(p)
+        parts[key,p["sku"]]=p
+    for row in rows(s,"SELECT job,sku,receipt_id,units FROM org_issues WHERE org=:org ORDER BY receipt_id"):
+        parts[row["job"],row["sku"]]["lots"].append({"id":row["receipt_id"],"units":row["units"]})
+    return list(index.values())
+
+def reserve(s,u,build):
+    lock(s)
+    if run(s,"SELECT 1 FROM org_builds WHERE org=:org AND id=:id",id=build.id).first():
+        raise Conflict("This production order number is already in use.")
+    result=plan(s,build.model,build.revision,build.quantity)
+    if result["capacity"]<build.quantity:
+        gaps=", ".join(f"{p['sku']} ({p['short']} short)" for p in result["parts"] if p["short"])
+        raise Conflict(f"Only {result['capacity']} units available to build. {gaps}.")
+    run(s,"""INSERT INTO org_builds VALUES (:org,:id,:model,:revision,:quantity,
+        'Reserved',:login,:stamp,:login,:stamp,'')""",login=u["login"],stamp=now(),**build.model_dump())
+    for p in result["parts"]:
+        run(s,"INSERT INTO org_requirements VALUES (:org,:job,:sku,:units)",job=build.id,sku=p["sku"],units=p["required"])
+    event(s,u,"Materials reserved",build.id)
+    return {"id":build.id,"state":"Reserved"}
+
+def issue(s,job):
+    # Issue in receipt recording order, even when actual delivery is backdated.
+    lots=rows(s,"""SELECT r.sku,r.receipt_id,r.units-COALESCE((
+       SELECT SUM(i.units) FROM org_issues i JOIN org_builds b ON b.org=i.org AND b.id=i.job
+       WHERE i.org=r.org AND i.receipt_id=r.receipt_id AND i.sku=r.sku AND b.state='Completed'
+    ),0) AS left_qty FROM org_receipt_lines r
+       JOIN org_receipts a ON a.org=r.org AND a.id=r.receipt_id
+       JOIN org_requirements q ON q.org=r.org AND q.job=:job AND q.sku=r.sku
+       WHERE r.org=:org ORDER BY a.created_at,a.id""",job=job)
+    remaining={p["sku"]:p["units"] for p in rows(s,"SELECT sku,units FROM org_requirements WHERE org=:org AND job=:job",job=job)}
+    for lot in lots:
+        sku=lot["sku"]
+        take=min(remaining[sku],int(lot["left_qty"]))
+        if take>0:
+            run(s,"INSERT INTO org_issues VALUES (:org,:job,:sku,:receipt,:units)",job=job,sku=sku,receipt=lot["receipt_id"],units=take)
+            remaining[sku]-=take
+    if not remaining or any(remaining.values()):
+        raise Conflict("Stock changed. Refresh before completing this order.")
+
+def transition(s,u,job,state,reason=""):
+    lock(s)
+    previous=run(s,"SELECT state FROM org_builds WHERE org=:org AND id=:id",id=job).scalar()
+    if not previous:
+        raise Missing("Production order not found.")
+    expected="Completed" if state=="Reversed" else "Reserved"
+    if previous!=expected:
+        raise Conflict(f"Order is already {previous.lower()}. Refresh the list.")
+    if state=="Completed":
+        issue(s,job)
+    run(s,"""UPDATE org_builds SET state=:state,updated_at=:stamp,updated_by=:login,reason=:reason
+      WHERE org=:org AND id=:id""",id=job,state=state,login=u["login"],stamp=now(),reason=reason)
+    event(s,u,"Production "+state.lower(),job)
+    return {"id":job,"state":state}

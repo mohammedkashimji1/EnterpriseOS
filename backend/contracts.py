@@ -61,3 +61,18 @@ class Recipe(Document):
 
 class Reversal(Model):
     reason: Name
+
+
+class Receipt(Document):
+    delivered_on: date | None = None
+
+
+class Build(Model):
+    id: Code
+    model: Name
+    revision: Code
+    quantity: Quantity
+
+
+class Confirm(Model):
+    pass

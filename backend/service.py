@@ -1,7 +1,7 @@
 """All mutations take place in the caller's transaction."""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from sqlalchemy import text
 
@@ -12,6 +12,14 @@ class Conflict(ValueError):
 
 class Missing(LookupError):
     pass
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def business_day(stamp=None):
+    t = datetime.fromisoformat(stamp) if stamp else datetime.now(IST)
+    return t.astimezone(IST).date()
 
 
 def now():
@@ -82,7 +90,8 @@ def lock_order(c, oid):
 
 def add_document(c, oid, doc, invoice=False):
     lock_order(c, oid)
-    lines = {x["sku"]: x for x in orders(c, oid)[0]["lines"]}
+    order = orders(c, oid)[0]
+    lines = {x["sku"]: x for x in order["lines"]}
     if invoice and set(lines) != {part.sku for part in doc.lines}:
         raise Conflict("The final invoice must cover every ordered SKU exactly once.")
     if invoice:
@@ -94,13 +103,14 @@ def add_document(c, oid, doc, invoice=False):
             stamp=now(),
         )
     else:
-        run(
-            c,
-            "INSERT INTO org_receipts VALUES (:org, :id, :oid, :stamp)",
-            id=doc.id,
-            oid=oid,
-            stamp=now(),
-        )
+        stamp = now()
+        delivered = getattr(doc, "delivered_on", None) or business_day(stamp)
+        if not business_day(order["created_at"]) <= delivered <= business_day(stamp):
+            raise Conflict("Delivery must be between the order date and today (IST).")
+        run(c, """INSERT INTO org_receipts(org,id,order_id,created_at,delivered_on)
+                VALUES (:org,:id,:oid,:stamp,:delivered)""",
+            id=doc.id, oid=oid, stamp=stamp,
+            delivered=delivered if c.dialect.name == "postgresql" else delivered.isoformat())
     for part in doc.lines:
         if part.sku not in lines:
             raise Conflict(f"{part.sku} is not on this order.")
@@ -233,7 +243,7 @@ def orders(c, oid=None):
         index[item.pop("id")]["lines"].append(item)
     for row in rows(
         c,
-        """SELECT o.id AS oid,r.id,r.created_at,l.sku,l.units
+        """SELECT o.id AS oid,r.id,r.created_at,r.delivered_on,l.sku,l.units
                         FROM org_orders o JOIN org_receipts r ON r.org=o.org AND r.order_id=o.id
                         JOIN org_receipt_lines l ON l.org=o.org AND r.id=l.receipt_id"""
         + where
@@ -266,6 +276,22 @@ def workspace(c):
             item["received"] += line["received"]
             item["inbound"] += line["units"] - line["received"]
             item["value"] += line["received"] * line["price"]
+    for item in stock.values():
+        item.update(reserved=0, consumed=0)
+    for line in rows(c, """SELECT r.sku,b.state,SUM(r.units) AS qty FROM org_requirements r
+        JOIN org_builds b ON b.org=r.org AND b.id=r.job WHERE r.org=:org
+        AND b.state IN ('Reserved','Completed') GROUP BY r.sku,b.state"""):
+        key = "reserved" if line["state"] == "Reserved" else "consumed"
+        stock[line["sku"]][key] = int(line["qty"])
+    for line in rows(c, """SELECT i.sku,i.units,l.price FROM org_issues i
+        JOIN org_builds b ON b.org=i.org AND b.id=i.job
+        JOIN org_receipts r ON r.org=i.org AND r.id=i.receipt_id
+        JOIN org_order_lines l ON l.org=i.org AND l.order_id=r.order_id AND l.sku=i.sku
+        WHERE i.org=:org AND b.state='Completed'"""):
+        stock[line["sku"]]["value"] -= line["units"] * line["price"]
+    for item in stock.values():
+        item["on_hand"] = item["received"] - item["consumed"]
+        item["available"] = item["on_hand"] - item["reserved"]
     designs = {}
     for part in rows(
         c, "SELECT * FROM org_bom WHERE org=:org ORDER BY model, revision DESC, sku"
@@ -298,7 +324,7 @@ def plan(c, model, revision, quantity):
     for part in design["parts"]:
         item = inventory[part["sku"]]
         required = part["units"] * quantity
-        gap = max(0, required - item["received"])
+        gap = max(0, required - item["available"])
         parts.append(
             {
                 **item,
@@ -308,5 +334,5 @@ def plan(c, model, revision, quantity):
                 "to_buy": max(0, gap - item["inbound"]),
             }
         )
-    capacity = min(p["received"] // p["per_unit"] for p in parts)
+    capacity = min(p["available"] // p["per_unit"] for p in parts)
     return dict(capacity=capacity, feasible=min(capacity, quantity), parts=parts)
