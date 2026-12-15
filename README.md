@@ -2,7 +2,7 @@
 
 A local manufacturing workspace by Mohammed Kashimji. Track a purchase from order to receipt, compare the invoice with the agreed prices and quantities, and see how many finished units the available parts can support.
 
-**Version 0.2.0 · Private development prototype · Fictional data only**
+**Version 0.3.0 · Private development prototype · Fictional data only**
 
 ## Open without a server
 
@@ -27,8 +27,8 @@ Each database has its own owner and accounts. The app uses a local sign-in separ
 | Owner | Run all workflows, create and rename companies, manage administrators and employees |
 | Administrator | Run purchasing, receiving, planning and finance workflows, manage non-admin employees |
 | Accountant | Inspect orders, record and review invoices, post and reverse purchase entries |
-| Warehouse manager | Receive goods and check inventory quantities without financial details |
-| Product engineer | Manage bill of materials revisions and plan builds using stock quantities without prices |
+| Warehouse manager | Receive goods, complete reserved jobs and check quantities without prices |
+| Product engineer | Manage bill of materials revisions, plan builds, reserve components and cancel reservations |
 
 The server checks permissions and company membership for each request. Each company has its own orders, stock, designs, employees, journal and activity history. The owner can switch between companies. Usernames are unique across the installation.
 
@@ -46,6 +46,23 @@ Use the sample company as the owner. The following steps persist changes in the 
 6. To undo a posting, choose **Reverse** and give a reason. The original and reversing entry remain in the journal. Each invoice can be posted once and reversed once. No payment is sent.
 
 The purchase journal records equal amounts in inventory and accounts payable. Amounts use integer paise. Inventory quantity comes from receipts. Journal entries do not add or remove stock.
+
+## Make a production order
+
+1. Open **Production orders** in the sample company. Enter MO-1001 and reserve 10 Aero task chairs, revision A. The reservation holds 50 of the 950 casters and 10 each of the other three components. Available capacity drops from 190 chairs to 180. The planner also lets you send a feasible target to the reservation form.
+2. Open **Inventory**. On hand is the received quantity less completed issues. Available is on hand less active reservations. Until the build is completed, 950 casters are on hand and 900 are available. Stock already allocated to other orders cannot be reserved twice.
+3. Select **Complete** on the order and confirm. The build consumes all required parts in one transaction. Now 900 casters are on hand, all 900 are available, and the register shows 10 finished units. Expand the order for receipt lot references.
+4. **Cancel** releases a reservation before completion. **Reverse** corrects an erroneous completion and restores the original receipt lots. Both require a reason. An owner or administrator can reverse a completion. Reversed and cancelled order numbers remain in history.
+
+Each order stores its component requirements when reserved. The warehouse issues stock from the oldest recorded receipt first, including when an earlier delivery date was entered later. The component stock value follows the original lot prices. The register totals completed units by order. No production costs, labour, tax or finished goods journal entries are posted.
+
+## Supplier delivery analysis
+
+Record the actual delivery date on each receipt. The business calendar uses Indian Standard Time. A purchase counts as complete once every line has arrived. Its delivery date is the latest actual receipt date. Records predating date capture use the recorded date and display an asterisk. Open orders do not enter the on-time denominator. Average delay uses late completed orders only.
+
+**Suppliers** distinguishes observed overdue days from forecasts. A local categorical naive Bayes classifier learns from the current company's eligible completed orders. Its inputs are supplier name and promised lead time in four bands (0–2, 3–7, 8–14, over 14 days). Legacy estimates and orders already past due at creation are excluded from training. A check on a past order can only use outcomes recorded before its creation day.
+
+The prototype requires 20 eligible deliveries, at least three examples of each outcome and three deliveries for the supplier being scored. The model must beat the overall late rate on Brier score across at least five historical checks. These are development thresholds. The sample data is intentionally too small to qualify. A missing score is not a zero risk estimate. All estimates are advisory and never trigger inventory or accounting decisions.
 
 ## Project guidelines
 
@@ -80,7 +97,7 @@ Next.js exports static files to `web/out`. FastAPI serves the interface and API 
 npm.cmd install --prefix .runtime --ignore-scripts --no-fund --no-audit @embedded-postgres/windows-x64@17.12.0-beta.19
 ```
 
-Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables.
+Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact.
 
 ### Checks
 
@@ -92,10 +109,12 @@ npm.cmd --prefix web run check
 
 Tests cover three-way matching, partial and concurrent deliveries, immutable revisions, migration, owner registration, access control, company isolation, session revocation, offline docs and journal reversals. Local PostgreSQL tests use temporary schemas. Tests use SQLite on a machine without local PostgreSQL unless `ENTERPRISEOS_TEST_POSTGRES` points to a dedicated test database.
 
+The read-only GitHub Actions workflow runs on relevant pushes to develop. It checks SQLite, a temporary PostgreSQL cluster, TypeScript, the production build and Chrome workflows using fictional data. It does not deploy the app.
+
 ## Limits and next milestones
 
 The app runs on loopback and is intended for fictional data on a trusted development machine. It supports one final invoice per order and a two-account purchase journal. It has no payment processing, taxes, supplier returns, invoice replacement, period close or full general ledger. The planner checks material availability only.
 
-1. Add production orders, stock reservations and consumption with a traceable reversal history.
-2. Add invoice corrections, supplier returns and accountant-reviewed reconciliation rules.
-3. Record promised and actual shipment dates. Evaluate supplier delay predictions against a simple baseline on later shipments.
+1. Add production costing and a finished-goods stock register.
+2. Support invoice corrections, supplier returns and reconciliation.
+3. Evaluate delivery risk on representative historical orders before relying on it operationally.
