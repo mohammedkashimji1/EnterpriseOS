@@ -76,3 +76,39 @@ class Build(Model):
 
 class Confirm(Model):
     pass
+
+
+class Return(Reversal):
+    id: Code
+    receipt_id: Code
+    sku: Code
+    units: Quantity
+
+
+class Credit(Model):
+    id: Code
+    amount: int = Field(
+        strict=True,
+        gt=0,
+        le=100_000_000_000_000,
+        description="Full expected credit in paise",
+    )
+
+
+class ReverseCredit(Reversal):
+    credit: Code
+
+
+class Conversion(Model):
+    version: int = Field(
+        strict=True,
+        ge=0,
+        description="Last seen cost version, zero for the first entry",
+    )
+    labour: int = Field(
+        strict=True, ge=0, le=1_000_000_000_000, description="Batch labour in paise"
+    )
+    overhead: int = Field(
+        strict=True, ge=0, le=1_000_000_000_000, description="Batch overhead in paise"
+    )
+    note: Name

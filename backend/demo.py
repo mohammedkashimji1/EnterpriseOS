@@ -1,9 +1,9 @@
 """Fictional data for the local development workspace."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from .contracts import Document, Invoice, Order, Recipe
-from .service import add_document, create_bom, create_order, review, run
+from .service import add_document, business_day, create_bom, create_order, review, run
 
 
 def seed(c):
@@ -70,7 +70,7 @@ def seed(c):
         ),
     ]
     for oid, supplier, days, sku, name, units, price, delivered, billed in examples:
-        due = date.today() + timedelta(days=days)
+        due = business_day() + timedelta(days=days)
         create_order(
             c,
             Order(

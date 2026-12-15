@@ -7,7 +7,7 @@ from .service import Conflict, Missing, now, plan, rows, run
 def lock(s):
     # SQLite writes already use BEGIN IMMEDIATE. Serialize claims per company.
     if s.dialect.name == "postgresql":
-        run(s, "SELECT id FROM companies WHERE id=:org FOR UPDATE").one()
+        run(s, "SELECT id FROM companies WHERE id=:org FOR NO KEY UPDATE").one()
 
 
 def jobs(s):
@@ -72,10 +72,7 @@ def issue(s, job):
     # Issue in receipt recording order, even when actual delivery is backdated.
     lots = rows(
         s,
-        """SELECT r.sku,r.receipt_id,r.units-COALESCE((
-       SELECT SUM(i.units) FROM org_issues i JOIN org_builds b ON b.org=i.org AND b.id=i.job
-       WHERE i.org=r.org AND i.receipt_id=r.receipt_id AND i.sku=r.sku AND b.state='Completed'
-    ),0) AS left_qty FROM org_receipt_lines r
+        """SELECT r.sku,r.receipt_id,r.remaining AS left_qty FROM lot_balances r
        JOIN org_receipts a ON a.org=r.org AND a.id=r.receipt_id
        JOIN org_requirements q ON q.org=r.org AND q.job=:job AND q.sku=r.sku
        WHERE r.org=:org ORDER BY a.created_at,a.id""",

@@ -5,15 +5,37 @@ from json import dumps
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import access, ledger, production, service, suppliers
-from .contracts import Build, Confirm, Invoice, Order, Receipt, Recipe, Reversal
-from .db import ROOT, engine_for, migrate, transaction
+from . import (
+    access,
+    ledger,
+    production,
+    reports,
+    returns,
+    service,
+    suppliers,
+    valuation,
+)
+from .contracts import (
+    Build,
+    Confirm,
+    Conversion,
+    Credit,
+    Invoice,
+    Order,
+    Receipt,
+    Recipe,
+    Return,
+    Reversal,
+    ReverseCredit,
+)
+from .db import MIGRATIONS, ROOT, engine_for, migrate, transaction
 from .demo import seed
+from .version import VERSION
 
 
 def make_app(url=None, demo=False, setup_key=None):
@@ -34,7 +56,8 @@ def make_app(url=None, demo=False, setup_key=None):
 
     api = FastAPI(
         title="EnterpriseOS",
-        version="0.3.0",
+        version=VERSION,
+        description="Local session cookie required for company records. All monetary values are integer paise. Mutations accept JSON.",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -131,6 +154,7 @@ def make_app(url=None, demo=False, setup_key=None):
         if "finance" in access.ACCESS[user["role"]]:
             return order
         for key in (
+            "returned_value",
             "ordered_value",
             "received_value",
             "billed_value",
@@ -267,6 +291,73 @@ def make_app(url=None, demo=False, setup_key=None):
     def reverse(oid: str, doc: Reversal, request: Request):
         with access.authorized(request, "finance", True) as (s, u):
             return ledger.change(s, u, oid, True, doc.reason)
+
+    @api.get("/api/health", tags=["Service"])
+    def health(request: Request) -> reports.Health:
+        """Check connectivity and the applied database migration without exposing records."""
+        with transaction(request.app.state.db) as conn:
+            version = conn.exec_driver_sql(
+                "SELECT MAX(version) FROM migrations"
+            ).scalar_one()
+        if version != len(MIGRATIONS):
+            return JSONResponse({"detail": "Database upgrade required."}, 503)
+        return reports.Health(status="ok", version=VERSION, schema_version=version)
+
+    @api.get("/preview.html", include_in_schema=False)
+    def preview():
+        return FileResponse(
+            ROOT / "EnterpriseOS-Preview.html",
+            media_type="text/html",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @api.get("/api/finished-goods", tags=["Production"])
+    def finished_goods(request: Request) -> reports.ValuedRegister | reports.Register:
+        """Count completed lots. Only finance roles receive costs and lot valuations."""
+        with access.authorized(request) as (s, u):
+            return valuation.register(s, "finance" in access.ACCESS[u["role"]])
+
+    @api.post("/api/production/{job}/costs", tags=["Production"], status_code=201)
+    def cost_batch(job: str, doc: Conversion, request: Request) -> reports.CostSaved:
+        """Save a new revision of total batch labour and overhead. Finance only."""
+        with access.authorized(request, "finance", True) as (s, u):
+            return valuation.save_costs(s, u, job, doc)
+
+    @api.get("/api/returns", tags=["Supplier returns"])
+    def return_register(request: Request) -> reports.ValuedReturns | reports.Returns:
+        """List receipt limits and previous returns. Finance roles also see credits."""
+        with access.authorized(request, "read") as (s, u):
+            return returns.returns(s, "finance" in access.ACCESS[u["role"]])
+
+    @api.post("/api/returns", tags=["Supplier returns"], status_code=201)
+    def return_goods(doc: Return, request: Request) -> reports.Saved:
+        """Return unreserved material from a specific receipt without changing gross delivery history."""
+        with access.authorized(request, "receive", True) as (s, u):
+            return returns.record(s, u, doc)
+
+    @api.post("/api/returns/{rid}/void", tags=["Supplier returns"])
+    def void_return(rid: str, doc: Reversal, request: Request) -> reports.Saved:
+        """Restore the lot after a recording error. Requires administrator access and no active credit."""
+        with access.authorized(request, "manage", True) as (s, u):
+            return returns.void(s, u, rid, doc)
+
+    @api.post("/api/returns/{rid}/credit", tags=["Supplier returns"], status_code=201)
+    def credit_note(rid: str, doc: Credit, request: Request) -> reports.Saved:
+        """Post a full supplier credit against a posted purchase. No payment is sent."""
+        with access.authorized(request, "finance", True) as (s, u):
+            return returns.post_credit(s, u, rid, doc)
+
+    @api.post("/api/returns/{rid}/reverse-credit", tags=["Supplier returns"])
+    def reverse_credit(rid: str, doc: ReverseCredit, request: Request) -> reports.Saved:
+        """Reverse the named active credit. The physical return stays in effect."""
+        with access.authorized(request, "finance", True) as (s, u):
+            return returns.reverse_credit(s, u, rid, doc)
+
+    @api.get("/api/reconciliation", tags=["Finance"])
+    def reconciliation(request: Request) -> reports.Reconciliation:
+        """Compare net receipts and posted purchases by order. Show material and conversion balances separately."""
+        with access.authorized(request, "finance") as (s, u):
+            return valuation.reconciliation(s)
 
     public = ROOT / "web" / "out"
     if (public / "index.html").is_file():

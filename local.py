@@ -12,6 +12,8 @@ import webbrowser
 from pathlib import Path
 from urllib.request import urlopen
 
+from backend.version import VERSION
+
 ROOT = Path(__file__).resolve().parent
 RUNTIME = ROOT / ".runtime"
 BIN = RUNTIME / "node_modules/@embedded-postgres/windows-x64/native/bin"
@@ -98,7 +100,15 @@ def open_when_ready(port, attempts):
             with urlopen(base + "/openapi.json", timeout=1) as r:
                 import json
 
-                if json.load(r)["info"]["title"] == "EnterpriseOS":
+                info = json.load(r)["info"]
+                if info["title"] == "EnterpriseOS":
+                    if info.get("version") != VERSION:
+                        raise SystemExit(
+                            "An older EnterpriseOS server is open. Stop it with Ctrl+C in its terminal, then run this launcher again."
+                        )
+                    with urlopen(base + "/api/health", timeout=2) as health:
+                        if json.load(health).get("status") != "ok":
+                            return False
                     # Only the local launcher can prefill the initial owner key.
                     # Never attach the key to an HTTP request.
                     key = RUNTIME / "owner-setup.txt"

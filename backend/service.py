@@ -209,6 +209,7 @@ def reconcile(record):
         if record["reviewed_at"]:
             status = "Approved"
     record.update(
+        returned_value=sum(l["returned"] * l["price"] for l in record["lines"]),
         status=status,
         issues=issues,
         ordered_value=ordered,
@@ -237,6 +238,10 @@ def orders(c, oid=None):
     for item in rows(
         c,
         """SELECT o.id, l.sku,p.name,l.units,l.price,
+                          COALESCE((SELECT SUM(t.units) FROM org_returns t
+                              JOIN org_receipts b ON b.org=t.org AND b.id=t.receipt_id
+                              WHERE b.org=o.org AND b.order_id=o.id AND t.sku=l.sku
+                              AND t.voided_at IS NULL),0) AS returned,
                           COALESCE((SELECT SUM(r.units) FROM org_receipt_lines r
                               WHERE r.org=o.org AND r.order_id=o.id AND r.sku=l.sku),0) AS received,
                           i.units AS billed,i.price AS bill_price
@@ -275,6 +280,7 @@ def workspace(c):
                     sku=sku,
                     name=line["name"],
                     received=0,
+                    returned=0,
                     inbound=0,
                     value=0,
                     price=line["price"],
@@ -282,7 +288,8 @@ def workspace(c):
             )
             item["received"] += line["received"]
             item["inbound"] += line["units"] - line["received"]
-            item["value"] += line["received"] * line["price"]
+            item["returned"] += line["returned"]
+            item["value"] += (line["received"] - line["returned"]) * line["price"]
     for item in stock.values():
         item.update(reserved=0, consumed=0)
     for line in rows(
@@ -303,7 +310,7 @@ def workspace(c):
     ):
         stock[line["sku"]]["value"] -= line["units"] * line["price"]
     for item in stock.values():
-        item["on_hand"] = item["received"] - item["consumed"]
+        item["on_hand"] = item["received"] - item["consumed"] - item["returned"]
         item["available"] = item["on_hand"] - item["reserved"]
     designs = {}
     for part in rows(

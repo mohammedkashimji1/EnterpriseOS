@@ -23,6 +23,15 @@ def change(scope, user, order_id, reverse=False, note=""):
             invoice=invoice,
         ).scalars()
     )
+    if (
+        reverse
+        and run(
+            scope,
+            "SELECT 1 FROM org_credits WHERE org=:org AND invoice=:invoice AND reversed_at IS NULL",
+            invoice=invoice,
+        ).first()
+    ):
+        raise Conflict("Reverse supplier credits for this invoice first.")
     if reverse and history != {"post"}:
         raise Conflict("Only an unreversed posting can be reversed.")
     if not reverse and history:
@@ -49,13 +58,27 @@ def ledger(scope):
         JOIN org_orders o ON o.org=i.org AND o.id=i.order_id WHERE j.org=:org
         ORDER BY j.stamp DESC""",
     )
-    debit = credit = 0
+    for c in rows(
+        scope,
+        """SELECT c.invoice,c.id AS credit_id,c.return_id,i.order_id,o.supplier,
+         c.login,c.stamp,c.amount,c.reversed_at,c.reversed_by,c.reason
+         FROM org_credits c JOIN org_invoices i ON c.org=i.org AND i.id=c.invoice
+         JOIN org_orders o ON o.org=i.org AND o.id=i.order_id WHERE c.org=:org""",
+    ):
+        stamp, login, note = c.pop("reversed_at"), c.pop("reversed_by"), c.pop("reason")
+        entries.append(dict(c, kind="credit", note=""))
+        if stamp:
+            entries.append(
+                dict(c, kind="credit_reversal", stamp=stamp, login=login, note=note)
+            )
+    entries.sort(key=lambda e: e["stamp"], reverse=True)
+    net = turnover = 0
     for e in entries:
         accounts = ["1200 · Inventory", "2100 · Accounts payable"]
-        if e["kind"] == "reverse":
+        e["sign"] = -1 if e["kind"] in ("reverse", "credit") else 1
+        if e["sign"] < 0:
             accounts.reverse()
-            credit += e["amount"]
-        else:
-            debit += e["amount"]
+        net += e["amount"] * e["sign"]
+        turnover += e["amount"]
         e["debit"], e["credit"] = accounts
-    return {"entries": entries, "net": debit - credit, "turnover": debit + credit}
+    return {"entries": entries, "net": net, "turnover": turnover}

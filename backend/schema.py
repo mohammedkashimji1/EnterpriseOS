@@ -89,3 +89,47 @@ PRODUCTION = [
         FOREIGN KEY(org,receipt_id,sku) REFERENCES org_receipt_lines(org,receipt_id,sku))""",
     "CREATE INDEX issue_lot ON org_issues(org,receipt_id,sku)",
 ]
+
+# Migration 4. Historic issues already identify the exact lots of each batch.
+VALUATION = [
+    """CREATE TABLE org_costs (
+        org TEXT NOT NULL, job TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>0),
+        labour BIGINT NOT NULL CHECK(labour>=0), overhead BIGINT NOT NULL CHECK(overhead>=0),
+        note TEXT NOT NULL, stamp TEXT NOT NULL, login TEXT NOT NULL,
+        PRIMARY KEY(org,job,version), FOREIGN KEY(org,job) REFERENCES org_builds(org,id),
+        FOREIGN KEY(org,login) REFERENCES membership(org,login))""",
+    """CREATE TABLE org_returns (
+        org TEXT NOT NULL, id TEXT NOT NULL, receipt_id TEXT NOT NULL, sku TEXT NOT NULL,
+        units INTEGER NOT NULL CHECK(units>0), reason TEXT NOT NULL,
+        login TEXT NOT NULL, stamp TEXT NOT NULL,
+        voided_by TEXT, voided_at TEXT, void_reason TEXT,
+        PRIMARY KEY(org,id),
+        FOREIGN KEY(org,receipt_id,sku) REFERENCES org_receipt_lines(org,receipt_id,sku),
+        FOREIGN KEY(org,login) REFERENCES membership(org,login),
+        FOREIGN KEY(org,voided_by) REFERENCES membership(org,login))""",
+    "CREATE INDEX return_lot ON org_returns(org,receipt_id,sku)",
+    """CREATE TABLE org_credits (
+        org TEXT NOT NULL, id TEXT NOT NULL, return_id TEXT NOT NULL,
+        invoice TEXT NOT NULL, amount BIGINT NOT NULL CHECK(amount>0),
+        login TEXT NOT NULL, stamp TEXT NOT NULL,
+        reversed_by TEXT, reversed_at TEXT, reason TEXT,
+        PRIMARY KEY(org,id),
+        FOREIGN KEY(org,return_id) REFERENCES org_returns(org,id),
+        FOREIGN KEY(org,invoice) REFERENCES org_reviews(org,invoice_id),
+        FOREIGN KEY(org,login) REFERENCES membership(org,login),
+        FOREIGN KEY(org,reversed_by) REFERENCES membership(org,login))""",
+    """CREATE UNIQUE INDEX one_active_credit ON org_credits(org,return_id)
+       WHERE reversed_at IS NULL""",
+    """CREATE VIEW lot_balances AS
+        SELECT l.org,l.receipt_id,l.order_id,l.sku,l.units,p.price,
+          l.units-COALESCE((
+            SELECT SUM(i.units) FROM org_issues i JOIN org_builds b
+              ON b.org=i.org AND b.id=i.job
+            WHERE i.org=l.org AND i.receipt_id=l.receipt_id AND i.sku=l.sku
+              AND b.state='Completed'),0)-COALESCE((
+            SELECT SUM(t.units) FROM org_returns t WHERE t.org=l.org
+              AND t.receipt_id=l.receipt_id AND t.sku=l.sku AND t.voided_at IS NULL
+          ),0) AS remaining
+        FROM org_receipt_lines l JOIN org_order_lines p
+          ON p.org=l.org AND p.order_id=l.order_id AND p.sku=l.sku""",
+]
