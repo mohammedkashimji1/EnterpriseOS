@@ -277,6 +277,10 @@ def install(api):
                     )
                 q.append(clock())
 
+    def succeeded(login):
+        with guard:
+            failures.pop(login, None)
+
     @api.get("/api/auth/session")
     def session(req: Request):
         with transaction(api.state.db) as c:
@@ -366,6 +370,7 @@ def install(api):
                     ON CONFLICT(login) DO UPDATE SET code_hash=excluded.code_hash,expires=excluded.expires""",
                 login=u["login"], token=digest(code), until=clock()+90*86400)
             event(s, u, "Owner recovery code generated", u["login"])
+            succeeded(u["login"])
             return {"code": code}
 
     @api.post("/api/auth/backup-key")
@@ -373,6 +378,7 @@ def install(api):
         with authorized(req, "backup", True) as (s, u):
             limit(u["login"])
             check_password(s, u, doc.password)
+            succeeded(u["login"])
             event(s, u, "Backup key viewed", u["login"])
             return {"code": run(s, "SELECT encoded FROM backup_key WHERE singleton=1").scalar_one()}
 
@@ -392,6 +398,7 @@ def install(api):
                 pw=hashed(doc.password), login=doc.login)
             sql(c, "DELETE FROM sessions WHERE login=:login", login=doc.login)
             event(Scope(c, "home"), {"login":doc.login}, "Owner password recovered", doc.login)
+        succeeded(doc.login)
         return {"ok": True}
 
     @api.post("/api/auth/password")
@@ -413,6 +420,7 @@ def install(api):
             )
             run(s, "DELETE FROM sessions WHERE login=:login", login=u["login"])
             run(s, "DELETE FROM owner_recovery WHERE login=:login", login=u["login"])
+            succeeded(u["login"])
             event(s, u, "Password changed", u["login"])
             return issue(s.conn, req, response, u["login"], s.org)
 

@@ -65,6 +65,7 @@ def signed_in(page, url, setup):
     new_password = secrets.token_urlsafe(20)
     page.get_by_label("Choose a password").fill(new_password)
     button(page, "Reset owner password").click()
+    expect(page.get_by_text("Password reset.",exact=False)).to_be_visible()
     page.get_by_label("Username").fill("demo.test")
     page.get_by_label("Password",exact=True).fill(new_password)
     button(page, "Sign in").click()
