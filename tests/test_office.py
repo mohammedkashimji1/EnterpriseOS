@@ -1,7 +1,9 @@
+import asyncio
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -135,6 +137,48 @@ class OfficeTests(ApiCase):
             self.api.get("/api/profit?period=" + LAST).json()["net"], -15202
         )
 
+    def test_assistant_suggestions_and_unsupported_topics(self):
+        self.setup_sale()
+        unknown = self.post(
+            "/api/advisor", dict(question="Weather next week?", period=MONTH), 200
+        )
+        self.assertEqual(unknown["source"], "Available topics")
+        self.assertEqual(len(unknown["suggestions"]), 8)
+        for question in unknown["suggestions"]:
+            with self.subTest(question=question):
+                answer = self.post(
+                    "/api/advisor", dict(question=question, period=MONTH), 200
+                )
+                self.assertEqual(answer["source"], question)
+                self.assertTrue(answer["lines"])
+
+    def test_reverse_charge_and_wages_in_production(self):
+        self.setup_sale()
+        self.post("/api/billing", dict(BILL, reverse_charge=True))
+        bill = self.api.get("/api/billing").json()[0]
+        self.assertEqual(
+            (bill["total"], bill["cgst"], bill["local_tax"], bill["igst"]),
+            (40000, 0, 0, 0),
+        )
+        self.post(
+            "/api/attendance",
+            dict(employee=OWNER["login"], dated=PAST.isoformat(), state="Present"),
+            200,
+        )
+        self.post(
+            "/api/payroll",
+            dict(
+                employee=OWNER["login"],
+                period=LAST,
+                daily=50000,
+                in_cost=True,
+                expected_half_days=2,
+            ),
+        )
+        self.assertEqual(
+            self.api.get("/api/profit?period=" + LAST).json()["payroll"], 0
+        )
+
     def test_sales_permissions_and_assistant(self):
         self.setup_sale()
         self.post("/api/billing", BILL)
@@ -168,6 +212,20 @@ class OfficeTests(ApiCase):
             self.assertNotIn("472.00", answer.text)
             self.assertIn("Available topics", answer.text)
 
+    def test_scheduled_snapshot_on_clean_shutdown(self):
+        async def run_session():
+            async with recovery.scheduler(self.api.app, enabled=True):
+                await asyncio.sleep(0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "backups"
+            with patch.object(recovery, "DIRECTORY", folder):
+                asyncio.run(run_session())
+                asyncio.run(run_session())
+            files = recovery.snapshots(folder)
+            self.assertEqual(len(files), 1)
+            recovery.verify(files[0])
+
     def test_database_snapshot_and_verified_recovery(self):
         self.setup_sale()
         self.post("/api/billing", BILL)
@@ -189,6 +247,9 @@ class OfficeTests(ApiCase):
                     other.post("/api/auth/login", json=OWNER).status_code, 200
                 )
                 self.assertEqual(other.get("/api/billing").json()[0]["total"], 47200)
+                separate = recovery.capture(other.app.state.db, folder)
+                self.assertIsNotNone(separate)
+                self.assertEqual(len(self.api.get("/api/backups").json()["files"]), 2)
             (folder / name).write_bytes(b"damaged test backup")
             with self.assertRaises(ValueError):
                 recovery.recover(folder, name)

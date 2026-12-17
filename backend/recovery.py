@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from fastapi import Request
 from sqlalchemy import inspect
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import access
 from .contracts import Confirm
@@ -48,12 +49,30 @@ ORDER = (
         "org_expenses",
     ]
 )
-PATTERN = re.compile(r"^(daily|manual)-\d{8}-\d{6}-[a-f0-9]{8}\.sqlite$")
+PATTERN = re.compile(
+    r"^(daily|manual)-\d{8}-\d{6}-(?:[a-f0-9]{12}-)?[a-f0-9]{8}\.sqlite$"
+)
+
+
+def database_tag(engine):
+    # Never expose a hostname, file path or database credentials in a filename.
+    url = engine.url
+    target = (
+        url.drivername,
+        url.host,
+        url.port,
+        url.database,
+        url.query.get("options"),
+    )
+    return hashlib.sha256(repr(target).encode()).hexdigest()[:12]
 
 
 def digest(path):
+    checksum = hashlib.sha256()
     with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def verify(path):
@@ -75,12 +94,14 @@ def verify(path):
             raise ValueError("No active owner in snapshot.")
 
 
-def snapshots(folder):
+def snapshots(folder, tag=None):
     return sorted(
         (
             p
             for p in folder.glob("*.sqlite")
-            if PATTERN.fullmatch(p.name) and p.with_suffix(".sha256").is_file()
+            if PATTERN.fullmatch(p.name)
+            and (tag is None or f"-{tag}-" in p.name)
+            and p.with_suffix(".sha256").is_file()
         ),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
@@ -92,14 +113,17 @@ def capture(engine, folder, manual=False):
     with GUARD:
         folder.mkdir(exist_ok=True, parents=True, mode=0o700)
         stamp = datetime.now(IST)
+        tag = database_tag(engine)
         if not manual and any(
             p.name.startswith(stamp.strftime("daily-%Y%m%d-"))
-            for p in snapshots(folder)
+            for p in snapshots(folder, tag)
         ):
             return None
         name = (
             ("manual" if manual else "daily")
             + stamp.strftime("-%Y%m%d-%H%M%S-")
+            + tag
+            + "-"
             + uuid4().hex[:8]
             + ".sqlite"
         )
@@ -175,14 +199,17 @@ async def scheduler(app, enabled):
     app.state.backup_error = False
     app.state.backup_folder = DIRECTORY if enabled else None
 
+    async def daily():
+        try:
+            await asyncio.to_thread(capture, app.state.db, app.state.backup_folder)
+            app.state.backup_error = False
+        except Exception:
+            app.state.backup_error = True
+            logging.getLogger(__name__).exception("Automatic backup failed")
+
     async def periodic():
         while True:
-            try:
-                await asyncio.to_thread(capture, app.state.db, app.state.backup_folder)
-                app.state.backup_error = False
-            except Exception:
-                app.state.backup_error = True
-                logging.getLogger(__name__).exception("Automatic backup failed")
+            await daily()
             await asyncio.sleep(3600)
 
     task = asyncio.create_task(periodic()) if enabled else None
@@ -192,6 +219,8 @@ async def scheduler(app, enabled):
         if task:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+            # A new installation may gain its first owner during a short session.
+            await daily()
 
 
 def install(api):
@@ -199,7 +228,7 @@ def install(api):
     def status(request: Request):
         with access.authorized(request, "backup"):
             folder = api.state.backup_folder
-            files = snapshots(folder) if folder else []
+            files = snapshots(folder, database_tag(api.state.db)) if folder else []
             return dict(
                 enabled=bool(folder),
                 error=api.state.backup_error,
@@ -214,7 +243,7 @@ def install(api):
                 raise Conflict("Backups are disabled for this test instance.")
             try:
                 name = capture(api.state.db, folder, True)
-            except (OSError, ValueError, sqlite3.Error) as exc:
+            except (OSError, ValueError, sqlite3.Error, SQLAlchemyError) as exc:
                 raise Conflict(
                     "Backup failed. Check disk space and local permissions."
                 ) from exc

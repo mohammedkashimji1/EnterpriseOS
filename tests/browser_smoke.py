@@ -163,6 +163,12 @@ def office(page):
     expect(page.get_by_text("Partial", exact=True)).to_be_visible()
     page.locator("td button.link").first.click()
     expect(page.locator(".invoice")).to_contain_text("₹2,000")
+    page.emulate_media(media="print")
+    expect(page.locator(".invoice")).to_be_visible()
+    expect(page.locator(".invoice")).to_contain_text("Demo buyer")
+    expect(page.locator(".stats")).to_be_hidden()
+    assert page.pdf(format="A4").startswith(b"%PDF")
+    page.emulate_media(media="screen")
     button(page, "Close").click()
     button(page, "Profit & loss").click()
     button(page, "Add expense").click()
@@ -185,6 +191,11 @@ def office(page):
     button(page, "Ask EnterpriseOS").click()
     button(page, "Which invoices are unpaid?").click()
     expect(page.locator(".reply")).to_contain_text("2,000.00")
+    button(page, "Backups").click()
+    button(page, "Back up now").click()
+    button(page, "Create snapshot").click()
+    button(page, "Recovery steps").click()
+    expect(page.locator(".office code")).to_contain_text("backend.recovery manual-")
     page.set_viewport_size({"width": 390, "height": 844})
     for label in (
         "GST invoices",
@@ -304,6 +315,7 @@ def main():
                 if time.monotonic() > deadline:
                     raise RuntimeError("Test server did not start")
                 time.sleep(0.05)
+            app.state.backup_folder = Path(directory) / "isolated-backups"
             browser = p.chromium.launch(executable_path=shutil.which("google-chrome"))
             page = browser.new_page()
             page.set_default_timeout(8000)

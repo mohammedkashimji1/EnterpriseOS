@@ -183,8 +183,8 @@
     padding: 0 !important;
     max-width: none !important;
   }
-  .app:has(dialog[open]) > main,
-  .app:has(dialog[open]) > aside {
+  .content:has(.invoice) > :not(:has(.invoice)),
+  .office:has(dialog .invoice) > :not(dialog) {
     display: none !important;
   }
   dialog:has(.invoice) {
@@ -198,7 +198,14 @@
     margin: 0 !important;
   }
   dialog::backdrop {
-    background: white !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+  }
+  dialog:has(.invoice) header {
+    position: static;
+  }
+  .app {
+    min-height: 0;
   }
   .invoice .scroll,
   .statement .scroll {

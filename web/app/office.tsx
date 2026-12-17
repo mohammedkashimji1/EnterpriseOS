@@ -443,13 +443,13 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
   );
   const [id, select] = useState(available[0]?.id ?? ""),
     [rate, setRate] = useState(""),
-    [place, setPlace] = useState(""),
+    [place, setPlace] = useState<string>(),
     [reverse, toggle] = useState(false);
   const sale = available.find((s) => s.id === id);
   const buyer = data.contacts.find(
     (c) => c.kind === "Customer" && c.name === sale?.customer,
   );
-  const region = place || buyer?.region || "";
+  const region = place ?? buyer?.region ?? "";
   const local = region.slice(0, 2) === seller.region.slice(0, 2);
   const base = (sale?.units ?? 0) * (sale?.price ?? 0);
   const bps = reverse ? 0 : Math.round(Number(rate) * 100);
@@ -468,7 +468,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
           required
           onChange={(e) => {
             select(e.target.value);
-            setPlace("");
+            setPlace(undefined);
           }}
         >
           {available.map((o) => (
@@ -1239,7 +1239,7 @@ function Profit({ data, reload }: Props) {
       />
       <div className="office-grid">
         <section className="panel padded">
-          <h2>Monthly statement</h2>
+          <h2>{data.user.company} · {month}</h2>
           {lines.map(([k, v]) => (
             <div className="account-line" key={k}>
               <span>{k}</span>
@@ -1399,6 +1399,7 @@ function Assistant({ data }: Props) {
           "What is our profit or loss?",
           "Which invoices are unpaid?",
           "What are our production costs?",
+          "How much salary is unpaid?",
         ]
       : []),
     ...(can("sell") || can("dispatch")
