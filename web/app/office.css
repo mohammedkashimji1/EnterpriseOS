@@ -1,0 +1,222 @@
+.office .split,
+.office .toolbar,
+.office .actions,
+.questions,
+.ask {
+  flex-wrap: wrap;
+}
+.office .toolbar {
+  gap: 12px;
+  align-items: end;
+}
+.office .toolbar .search {
+  flex: 1 1 230px;
+}
+.office label,
+.office .padded,
+.office .fields > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.office textarea,
+.ask input {
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  padding: 10px 12px;
+  border: 1px solid #d8dee6;
+  border-radius: 8px;
+  width: 100%;
+  resize: vertical;
+}
+.office .month {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--soft);
+}
+.office .month input {
+  width: auto;
+}
+.office [aria-pressed="true"] {
+  background: #eef4fc;
+  color: #284e77;
+  border-color: #9cb6cf;
+}
+.office .op-message,
+.questions,
+.ask {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.office .op-message {
+  color: #28624f;
+}
+.office h2 {
+  font-size: 18px;
+}
+.office .wrap {
+  white-space: normal;
+  min-width: 145px;
+  max-width: 330px;
+  overflow-wrap: anywhere;
+}
+.office .ledger {
+  margin: 0;
+}
+.office .ledger div {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.office footer {
+  margin-top: 2px;
+}
+.office .stats article {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.office .stats b {
+  font-size: clamp(18px, 2vw, 25px);
+}
+.office .padded > p,
+.office .reply p {
+  line-height: 1.65;
+}
+.office-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.account-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 13px 0;
+}
+.account-line:last-child {
+  border: 0;
+  font-weight: 600;
+}
+.ask input {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 46px;
+}
+.ask button {
+  height: 46px;
+  padding-inline: 20px;
+}
+.questions button {
+  color: var(--accent);
+  font-weight: 500;
+  text-align: left;
+  font-size: 13px;
+  white-space: normal;
+}
+.office .reply {
+  background: #f1f6fb;
+  padding: 20px;
+  border-left: 3px solid #53779c;
+  border-radius: 5px;
+}
+.office .reply p {
+  color: #34475c;
+}
+.invoice .signature {
+  margin: 22px 0 8px;
+  text-align: right;
+}
+.invoice table {
+  min-width: 460px;
+}
+.office .padded code {
+  font-size: 13px;
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 740px) {
+  .office-grid,
+  .office .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .office .padded {
+    padding: 15px;
+  }
+  .office .toolbar > label,
+  .office .month {
+    max-width: 100%;
+  }
+  .office .toolbar button {
+    font-size: 13px;
+  }
+  .office .actions {
+    flex-shrink: 1;
+  }
+  .office .stats {
+    grid-template-columns: 1fr;
+  }
+}
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  .app {
+    display: block;
+  }
+  aside,
+  .bar,
+  body button,
+  body [role="status"],
+  .op-message,
+  .statement .actions {
+    display: none !important;
+  }
+  .content,
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .app:has(dialog[open]) > main,
+  .app:has(dialog[open]) > aside {
+    display: none !important;
+  }
+  dialog:has(.invoice) {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+  }
+  dialog::backdrop {
+    background: white !important;
+  }
+  .invoice .scroll,
+  .statement .scroll {
+    overflow: visible;
+  }
+  .invoice .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .invoice table,
+  .statement table {
+    width: 100%;
+    min-width: 0;
+  }
+  .statement .panel,
+  .invoice .ledger {
+    break-inside: avoid;
+  }
+  .statement .office-grid {
+    display: block;
+  }
+}

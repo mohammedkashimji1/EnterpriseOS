@@ -12,9 +12,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
     access,
+    advisor,
     catalog,
     ledger,
+    office,
     production,
+    recovery,
     reports,
     returns,
     service,
@@ -51,7 +54,8 @@ def make_app(url=None, demo=False, setup_key=None):
                 api.state.setup = access.initialize(c, setup_key)
                 if demo:
                     seed(service.Scope(c, "home"))
-            yield
+            async with recovery.scheduler(app, enabled=setup_key is None):
+                yield
         finally:
             engine.dispose()
 
@@ -151,6 +155,9 @@ def make_app(url=None, demo=False, setup_key=None):
 
     access.install(api)
     catalog.install(api)
+    office.install(api)
+    recovery.install(api)
+    advisor.install(api)
 
     def assigned(order, user):
         if "finance" in access.ACCESS[user["role"]]:
@@ -188,6 +195,7 @@ def make_app(url=None, demo=False, setup_key=None):
             data = service.workspace(s)
             rights = access.ACCESS[u["role"]]
             catalog.enrich(s, u, data)
+            data["contacts"] = office.contacts(s, u)
             data["jobs"] = production.jobs(s) if "stock" in rights else []
             data["suppliers"] = (
                 suppliers.report(data["orders"]) if "read" in rights else None

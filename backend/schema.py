@@ -182,3 +182,40 @@ CATALOG = [
         FOREIGN KEY(org,updated_by) REFERENCES membership(org,login))""",
     "CREATE INDEX sales_by_product ON org_sales(org,sku,state)",
 ]
+
+# Migration 6. Keep invoice identity and money independent of mutable contact fields.
+OFFICE = [
+    """CREATE TABLE org_contacts(
+        org TEXT NOT NULL REFERENCES companies(id), kind TEXT NOT NULL CHECK(kind IN ('Customer','Supplier','Company')),
+        name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL, address TEXT NOT NULL,
+        gstin TEXT NOT NULL, region TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>0),
+        PRIMARY KEY(org,kind,name))""",
+    """CREATE TABLE org_bills(
+        org TEXT NOT NULL, id TEXT NOT NULL, sale TEXT NOT NULL, dated TEXT NOT NULL,
+        details TEXT NOT NULL, revenue BIGINT NOT NULL CHECK(revenue>0), cost BIGINT NOT NULL CHECK(cost>=0),
+        cgst BIGINT NOT NULL, local_tax BIGINT NOT NULL, igst BIGINT NOT NULL, total BIGINT NOT NULL CHECK(total>0),
+        creator TEXT NOT NULL, PRIMARY KEY(org,id), UNIQUE(org,sale),
+        FOREIGN KEY(org,sale) REFERENCES org_sales(org,id),
+        FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    """CREATE TABLE org_payments(
+        org TEXT NOT NULL, id TEXT NOT NULL, bill TEXT NOT NULL, amount BIGINT NOT NULL CHECK(amount>0),
+        method TEXT NOT NULL, dated TEXT NOT NULL, creator TEXT NOT NULL,
+        PRIMARY KEY(org,id), FOREIGN KEY(org,bill) REFERENCES org_bills(org,id),
+        FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    """CREATE TABLE org_attendance(
+        org TEXT NOT NULL, employee TEXT NOT NULL, dated TEXT NOT NULL, state TEXT NOT NULL,
+        creator TEXT NOT NULL, PRIMARY KEY(org,employee,dated),
+        FOREIGN KEY(org,employee) REFERENCES membership(org,login),
+        FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    """CREATE TABLE org_payroll(
+        org TEXT NOT NULL, employee TEXT NOT NULL, period TEXT NOT NULL, through_day TEXT NOT NULL,
+        daily BIGINT NOT NULL, half_days INTEGER NOT NULL, bonus BIGINT NOT NULL, deductions BIGINT NOT NULL,
+        gross BIGINT NOT NULL, net BIGINT NOT NULL, in_cost INTEGER NOT NULL,
+        creator TEXT NOT NULL, paid TEXT, PRIMARY KEY(org,employee,period),
+        FOREIGN KEY(org,employee) REFERENCES membership(org,login),
+        FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    """CREATE TABLE org_expenses(
+        org TEXT NOT NULL, id TEXT NOT NULL, dated TEXT NOT NULL, category TEXT NOT NULL,
+        note TEXT NOT NULL, amount BIGINT NOT NULL CHECK(amount>0), creator TEXT NOT NULL,
+        PRIMARY KEY(org,id), FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+]

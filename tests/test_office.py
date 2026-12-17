@@ -1,0 +1,196 @@
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from backend import recovery
+from backend.app import make_app
+from backend.service import business_day
+from tests.test_api import KEY, OWNER, ApiCase
+from tests.test_catalog import ITEM, SALE
+
+SELLER = dict(
+    kind="Company",
+    name="Test Works",
+    address="1 Example Rd",
+    region="29 Karnataka",
+    gstin="29ABCDE1234F1Z5",
+)
+BUYER = dict(
+    kind="Customer", name="Example", address="2 Example Rd", region="29 Karnataka"
+)
+BILL = dict(
+    sale="SO-1",
+    rate=1800,
+    place="29 Karnataka",
+    hsn="9403",
+    unit_cost=12000,
+    seller_version=1,
+    buyer_version=1,
+)
+MONTH = business_day().isoformat()[:7]
+PAST = business_day().replace(day=1) - timedelta(days=1)
+LAST = PAST.isoformat()[:7]
+
+
+class OfficeTests(ApiCase):
+    def setup_sale(self):
+        self.post("/api/products", ITEM)
+        self.post("/api/sales", SALE)
+        for doc in (SELLER, BUYER):
+            self.post("/api/contacts", doc, 200)
+
+    def test_tax_and_payment_concurrency(self):
+        self.setup_sale()
+        b = self.post("/api/billing", BILL)
+        self.assertEqual(b["total"], 47200)
+        self.assertEqual(len(b["id"]), 16)
+        self.post("/api/billing", BILL, 409)
+        self.post("/api/sales/SO-1/cancel", {"reason": "Mistake"}, 409)
+        self.post("/api/contacts", dict(BUYER, address="Changed", version=1), 200)
+
+        def submit(i):
+            return self.api.post(
+                "/api/payments",
+                json=dict(id="P" + str(i), amount=30000, method="UPI", bill=b["id"]),
+            ).status_code
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(submit, [1, 2])), [201, 409])
+        bill = self.api.get("/api/billing").json()[0]
+        self.assertEqual(bill["details"]["buyer"]["address"], BUYER["address"])
+        self.assertEqual(
+            (bill["cgst"], bill["local_tax"], bill["igst"], bill["balance"]),
+            (3600, 3600, 0, 17200),
+        )
+        self.post(
+            "/api/payments", dict(id="P3", amount=17200, method="Cash", bill=b["id"])
+        )
+        self.assertEqual(self.api.get("/api/billing").json()[0]["balance"], 0)
+        self.post(
+            "/api/expenses",
+            dict(
+                id="E1",
+                dated=business_day().isoformat(),
+                category="Rent",
+                note="Workshop",
+                amount=5000,
+            ),
+        )
+        report = self.api.get("/api/profit?period=" + MONTH).json()
+        self.assertEqual(
+            (report["sales"], report["tax"], report["collections"], report["net"]),
+            (40000, 7200, 47200, 11000),
+        )
+
+    def test_interstate_and_company_boundary(self):
+        self.setup_sale()
+        self.post("/api/billing", dict(BILL, seller_version=2), 409)
+        self.post("/api/billing", dict(BILL, place="27 Maharashtra"))
+        bill = self.api.get("/api/billing").json()[0]
+        self.assertEqual((bill["cgst"], bill["local_tax"], bill["igst"]), (0, 0, 7200))
+        self.post("/api/companies", dict(name="Second company"))
+        self.assertEqual(self.api.get("/api/billing").json(), [])
+        self.assertEqual(self.api.get("/api/workspace").json()["contacts"], [])
+        self.post(
+            "/api/payments",
+            dict(id="P1", bill=bill["id"], amount=100, method="Bank"),
+            404,
+        )
+
+    def test_attendance_and_payroll(self):
+        mark = dict(employee=OWNER["login"], dated=PAST.isoformat(), state="Half day")
+        self.post("/api/attendance", mark, 200)
+        self.post(
+            "/api/attendance",
+            dict(
+                mark, dated=(PAST - timedelta(days=1)).isoformat(), state="Paid leave"
+            ),
+            200,
+        )
+        self.post(
+            "/api/attendance",
+            dict(mark, dated=(business_day() + timedelta(days=1)).isoformat()),
+            409,
+        )
+        pay = dict(
+            employee=OWNER["login"],
+            period=LAST,
+            daily=10001,
+            bonus=200,
+            deductions=300,
+            expected_half_days=3,
+        )
+        self.post("/api/payroll", dict(pay, expected_half_days=4), 409)
+        result = self.post("/api/payroll", pay)
+        self.assertEqual(result, dict(gross=15202, net=14902))
+        self.post("/api/payroll", pay, 409)
+        self.post("/api/attendance", mark, 409)
+        key = dict(employee=mark["employee"], period=LAST)
+        self.post("/api/payroll/paid", key, 200)
+        self.post("/api/payroll/paid", key, 409)
+        self.assertEqual(
+            self.api.get("/api/profit?period=" + LAST).json()["net"], -15202
+        )
+
+    def test_sales_permissions_and_assistant(self):
+        self.setup_sale()
+        self.post("/api/billing", BILL)
+        text = self.post(
+            "/api/advisor",
+            dict(question="Which invoices are unpaid?", period=MONTH),
+            200,
+        )
+        self.assertIn("472.00", text["lines"][0])
+        code = self.post(
+            "/api/team", dict(login="sales.user", role="sales", name="User")
+        )["code"]
+        with TestClient(make_app(self.url, setup_key=KEY)) as c:
+            c.post(
+                "/api/auth/activate",
+                json=dict(login="sales.user", password="test-unique-2026", code=code),
+            )
+            for path in [
+                "billing",
+                "backups",
+                "people?period=" + MONTH,
+                "profit?period=" + MONTH,
+            ]:
+                self.assertEqual(c.get("/api/" + path).status_code, 403)
+            self.assertEqual(c.post("/api/contacts", json=BUYER).status_code, 403)
+            self.assertNotIn("gstin", c.get("/api/workspace").text)
+            answer = c.post(
+                "/api/advisor",
+                json=dict(question="Which invoices are unpaid?", period=MONTH),
+            )
+            self.assertNotIn("472.00", answer.text)
+            self.assertIn("Available topics", answer.text)
+
+    def test_database_snapshot_and_verified_recovery(self):
+        self.setup_sale()
+        self.post("/api/billing", BILL)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "backups"
+            self.api.app.state.backup_folder = folder
+            name = recovery.capture(self.api.app.state.db, folder)
+            self.assertTrue(name)
+            self.assertIsNone(recovery.capture(self.api.app.state.db, folder))
+            backup = self.post("/api/backups", {})["name"]
+            self.assertEqual(len(self.api.get("/api/backups").json()["files"]), 2)
+            copy = recovery.recover(folder, backup)
+            with TestClient(
+                make_app("sqlite:///" + copy.as_posix(), setup_key=KEY)
+            ) as other:
+                other.cookies.update(self.api.cookies)
+                self.assertEqual(other.get("/api/workspace").status_code, 401)
+                self.assertEqual(
+                    other.post("/api/auth/login", json=OWNER).status_code, 200
+                )
+                self.assertEqual(other.get("/api/billing").json()[0]["total"], 47200)
+            (folder / name).write_bytes(b"damaged test backup")
+            with self.assertRaises(ValueError):
+                recovery.recover(folder, name)
+            with self.assertRaises(ValueError):
+                recovery.recover(folder, "../unsafe.sqlite")

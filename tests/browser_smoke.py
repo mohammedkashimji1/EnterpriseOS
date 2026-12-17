@@ -123,6 +123,83 @@ def signed_in(page, url, setup):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+def office(page):
+    from datetime import timedelta
+
+    from backend.service import business_day
+
+    button(page, "Contacts").click()
+    button(page, "Set up seller").click()
+    page.get_by_label("Billing address").fill("1 Demo Street")
+    page.get_by_label("GSTIN", exact=True).fill("29ABCDE1234F1Z5")
+    page.get_by_label("State code and name").fill("29 Karnataka")
+    button(page, "Save contact").click()
+    button(page, "Edit seller").wait_for()
+    button(page, "Add contact").click()
+    page.get_by_label("Business name").fill("Demo buyer")
+    page.get_by_label("Billing address").fill("2 Demo Street")
+    page.get_by_label("State code and name").fill("29 Karnataka")
+    button(page, "Save contact").click()
+    expect(page.get_by_text("Demo buyer", exact=True)).to_be_visible()
+    button(page, "Sales orders").click()
+    button(page, "New sales order").click()
+    page.get_by_label("Sales order number").fill("SO-901")
+    page.get_by_label("Customer name").fill("Demo buyer")
+    button(page, "Book order").click()
+    expect(page.locator("td .tag").first).to_have_text("Booked")
+    button(page, "GST invoices").click()
+    button(page, "New invoice").click()
+    page.get_by_label("HSN code").fill("9403")
+    page.get_by_label("GST rate (%)").fill("18")
+    page.get_by_label("Verified unit cost").fill("1700")
+    button(page, "Record invoice").click()
+    expect(page.locator("td").get_by_text("Unpaid", exact=True)).to_be_visible()
+    button(page, "Record payment").click()
+    page.get_by_label("Payment reference").fill("PAY-901")
+    page.get_by_label("Amount received").fill("950")
+    button(page, "Save payment").click()
+    expect(page.get_by_text("Partial", exact=True)).to_be_visible()
+    page.locator("td button.link").first.click()
+    expect(page.locator(".invoice")).to_contain_text("₹2,000")
+    button(page, "Close").click()
+    button(page, "Profit & loss").click()
+    button(page, "Add expense").click()
+    page.get_by_label("Expense reference").fill("E-901")
+    page.get_by_label("Category").fill("Utilities")
+    page.get_by_label("Expense note").fill("Office")
+    page.get_by_label("Expense amount").fill("200")
+    button(page, "Save expense").click()
+    expect(page.locator(".stats").get_by_text("₹600", exact=True)).to_be_visible()
+    button(page, "Attendance & pay").click()
+    previous = (business_day().replace(day=1) - timedelta(days=1)).isoformat()[:7]
+    page.locator("input[type=month]").fill(previous)
+    button(page, "Mark attendance").click()
+    button(page, "Save attendance").click()
+    button(page, "Review payroll").click()
+    page.get_by_label("Daily pay").fill("500")
+    button(page, "Finalise payroll").click()
+    expect(page.locator(".stats")).to_contain_text("₹500")
+    button(page, "Ask EnterpriseOS").click()
+    button(page, "Which invoices are unpaid?").click()
+    expect(page.locator(".reply")).to_contain_text("2,000.00")
+    page.set_viewport_size({"width": 390, "height": 844})
+    for label in (
+        "GST invoices",
+        "Attendance & pay",
+        "Profit & loss",
+        "Contacts",
+        "Backups",
+        "Ask EnterpriseOS",
+    ):
+        button(page, label).click()
+        expect(page.locator(".office").first).to_be_visible()
+        assert page.evaluate(
+            "document.documentElement.scrollWidth<=window.innerWidth"
+        ), label
+    page.set_viewport_size({"width": 1280, "height": 820})
+    print("Office workflows passed")
+
+
 def commerce(page):
     from backend.catalog import HEADER
 
@@ -137,16 +214,20 @@ def commerce(page):
     button(page, "Save product").click()
     expect(page.get_by_text("Oak desk", exact=True)).to_be_visible()
     button(page, "Import CSV").click()
-    page.locator("input[type=file]").set_input_files({
-        "name": "items.csv", "mimeType": "text/csv",
-        "buffer": (HEADER + "\nWD,Wood,Component,pcs,Materials,,4,200,,1").encode()
-    })
+    page.locator("input[type=file]").set_input_files(
+        {
+            "name": "items.csv",
+            "mimeType": "text/csv",
+            "buffer": (HEADER + "\nWD,Wood,Component,pcs,Materials,,4,200,,1").encode(),
+        }
+    )
     button(page, "Import products").click()
     expect(page.get_by_text("Wood", exact=True)).to_be_visible()
+    office(page)
     button(page, "Employees").click()
     invitations = {}
     for role in ("sales", "factory"):
-        page.get_by_label("Full name").fill("Test "+role)
+        page.get_by_label("Full name").fill("Test " + role)
         page.get_by_label("Username").fill(role)
         page.locator("select[name=role]").first.select_option(role)
         button(page, "Create activation code").click()
@@ -176,14 +257,20 @@ def commerce(page):
             expect(button(page, "Dispatch")).to_have_count(0)
         else:
             expect(page.get_by_text("Order value", exact=True)).to_have_count(0)
-            button(page, "Dispatch").click()
+            page.get_by_role("row").filter(has_text="SO-200").get_by_role(
+                "button", name="Dispatch", exact=True
+            ).click()
             button(page, "Confirm dispatch").click()
-            expect(page.locator("td .tag").first).to_have_text("Dispatched")
+            expect(
+                page.get_by_role("row").filter(has_text="SO-200").locator(".tag")
+            ).to_have_text("Dispatched")
         page.set_viewport_size({"width": 390, "height": 844})
         for view in ("Sales orders", "Products", "Dashboard"):
             button(page, view).click()
             expect(page.get_by_role("heading", name=view, exact=True)).to_be_visible()
-            assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"), view
+            assert page.evaluate(
+                "document.documentElement.scrollWidth<=window.innerWidth"
+            ), view
         page.set_viewport_size({"width": 1280, "height": 820})
         button(page, "Sign out").click()
 

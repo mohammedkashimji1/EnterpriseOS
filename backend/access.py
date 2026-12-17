@@ -52,6 +52,9 @@ ACCESS = {
 for manager in ("owner", "admin"):
     ACCESS[manager].update({"catalog", "sell", "dispatch"})
 ACCESS["warehouse"].add("dispatch")
+ACCESS["owner"].add("backup")
+for role in ("admin", "owner", "accountant"):
+    ACCESS[role].update({"directory", "payroll"})
 
 
 class Credentials(Model):

@@ -81,12 +81,26 @@ export function NewDocument({
         )}
       </div>
       <datalist id="models">
-        {Array.from(new Set([...data.designs.map((d) => d.model),...data.products.filter(p=>p.kind==="Finished").map(p=>p.name)])).map((m) => (
+        {Array.from(
+          new Set([
+            ...data.designs.map((d) => d.model),
+            ...data.products
+              .filter((p) => p.kind === "Finished")
+              .map((p) => p.name),
+          ]),
+        ).map((m) => (
           <option key={m}>{m}</option>
         ))}
       </datalist>
       <datalist id="suppliers">
-        {Array.from(new Set(data.orders.map((o) => o.supplier))).map((m) => (
+        {Array.from(
+          new Set([
+            ...data.orders.map((o) => o.supplier),
+            ...data.contacts
+              .filter((p) => p.kind === "Supplier")
+              .map((p) => p.name),
+          ]),
+        ).map((m) => (
           <option key={m}>{m}</option>
         ))}
       </datalist>
@@ -140,7 +154,10 @@ export function NewDocument({
                     patch(r.key, {
                       sku,
                       ...(p
-                        ? { name: p.name, price: p.price ? String(p.price / 100) : "" }
+                        ? {
+                            name: p.name,
+                            price: p.price ? String(p.price / 100) : "",
+                          }
                         : {}),
                     });
                   }}

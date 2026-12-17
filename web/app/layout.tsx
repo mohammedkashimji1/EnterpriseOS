@@ -2,6 +2,7 @@ import "./style.css";
 import "./account.css";
 import "./operations.css";
 import "./commerce.css";
+import "./office.css";
 import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "EnterpriseOS | Operations",

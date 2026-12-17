@@ -27,7 +27,15 @@ import {
   LogOut,
   ClipboardCheck,
   ChartNoAxesColumn,
-  LayoutDashboard, Tags, ShoppingBag,
+  LayoutDashboard,
+  Tags,
+  ShoppingBag,
+  ContactRound,
+  Files,
+  UserCheck,
+  ChartColumn,
+  DatabaseBackup,
+  MessagesSquare,
 } from "lucide-react";
 import {
   api,
@@ -50,6 +58,7 @@ import { Ledger } from "./ledger";
 import { Dialog } from "./dialog";
 import { FinishedGoods, Returns, Reconciliation } from "./registers";
 import { Overview, Products, Sales } from "./commerce";
+import { Office } from "./office";
 const views = [
   [
     "Purchase orders",
@@ -108,9 +117,51 @@ const views = [
     Scale,
     "Compare receipts after returns with the purchase journal by order.",
   ],
-  ["Dashboard", LayoutDashboard, "Current stock, production costs and work that needs attention."],
-  ["Products", Tags, "Manage components and finished products for this company."],
-  ["Sales orders", ShoppingBag, "Book finished products for customers and track dispatches."],
+  [
+    "Dashboard",
+    LayoutDashboard,
+    "Current stock, production costs and work that needs attention.",
+  ],
+  [
+    "Products",
+    Tags,
+    "Manage components and finished products for this company.",
+  ],
+  [
+    "Sales orders",
+    ShoppingBag,
+    "Book finished products for customers and track dispatches.",
+  ],
+  [
+    "Contacts",
+    ContactRound,
+    "Company billing details, customers and suppliers.",
+  ],
+  [
+    "GST invoices",
+    Files,
+    "Invoice customer orders and track payments in Indian rupees.",
+  ],
+  [
+    "Attendance & pay",
+    UserCheck,
+    "Record attendance, review monthly earnings and track salary payments.",
+  ],
+  [
+    "Profit & loss",
+    ChartColumn,
+    "Monthly management statement based on recorded invoices and costs.",
+  ],
+  [
+    "Backups",
+    DatabaseBackup,
+    "Check local snapshots and recover to a separate database.",
+  ],
+  [
+    "Ask EnterpriseOS",
+    MessagesSquare,
+    "Ask about company records available to your role.",
+  ],
 ] as const;
 type Mode = "order" | "design" | "detail" | "bill" | "receive" | "approve";
 const filters = [
@@ -487,6 +538,12 @@ function Dashboard({ user }: { user: User }) {
     true,
     true,
     can("sell") || can("dispatch") || finance,
+    can("directory"),
+    finance,
+    can("payroll"),
+    finance,
+    can("backup"),
+    true,
   ];
   const [selection, setSelection] = useState<Selection>();
   async function signOut() {
@@ -632,7 +689,10 @@ function Dashboard({ user }: { user: User }) {
           </div>
         </div>
         <nav>
-          {[13, 14, 15, 0, 1, 11, 9, 2, 3, 8, 10, 4, 5, 12, 6, 7].map((i) => {
+          {[
+            13, 21, 14, 16, 15, 17, 19, 0, 1, 11, 9, 2, 3, 8, 10, 4, 5, 12, 18,
+            6, 20, 7,
+          ].map((i) => {
             const [title, Icon] = views[i];
             return (
               visibleTabs[i] && (
@@ -699,17 +759,25 @@ function Dashboard({ user }: { user: User }) {
             <div>
               <h1>{views[view][0]}</h1>
               <p>
-                {view===13 ? data.user.company + " · " + roles[user.role] + " · " + day(data.today) :
-                 view===14 && !can("catalog") ? "Check available quantities and product details." :
-                 view===15 && user.role==="sales" ? "Book available stock and track your own orders." :
-                 view===15 && !can("sell") ? "Review customer orders and dispatch status." :
-                 view === 2 && !finance
-                  ? "Track received stock and incoming parts."
-                  : view === 10 && !finance
-                    ? "Review finished quantities by batch and design revision."
-                    : view === 11 && !finance
-                      ? "Record returns against unreserved receipt quantities."
-                      : views[view][2]}
+                {view === 13
+                  ? data.user.company +
+                    " · " +
+                    roles[user.role] +
+                    " · " +
+                    day(data.today)
+                  : view === 14 && !can("catalog")
+                    ? "Check available quantities and product details."
+                    : view === 15 && user.role === "sales"
+                      ? "Book available stock and track your own orders."
+                      : view === 15 && !can("sell")
+                        ? "Review customer orders and dispatch status."
+                        : view === 2 && !finance
+                          ? "Track received stock and incoming parts."
+                          : view === 10 && !finance
+                            ? "Review finished quantities by batch and design revision."
+                            : view === 11 && !finance
+                              ? "Record returns against unreserved receipt quantities."
+                              : views[view][2]}
               </p>
             </div>
             <div className="actions">
@@ -820,10 +888,21 @@ function Dashboard({ user }: { user: User }) {
               ))}
             </section>
           )}
-          {view===13 ? <Overview data={data} go={go}/> :
-           view===14 ? <Products data={data} reload={reload}/> :
-           view===15 ? <Sales data={data} reload={reload} go={go}/> :
-          view === 10 ? (
+          {view >= 16 ? (
+            <Office
+              key={view}
+              view={view}
+              data={data}
+              reload={reload}
+              go={go}
+            />
+          ) : view === 13 ? (
+            <Overview data={data} go={go} />
+          ) : view === 14 ? (
+            <Products data={data} reload={reload} />
+          ) : view === 15 ? (
+            <Sales data={data} reload={reload} go={go} />
+          ) : view === 10 ? (
             <FinishedGoods data={data} reload={reload} />
           ) : view === 11 ? (
             <Returns data={data} reload={reload} />

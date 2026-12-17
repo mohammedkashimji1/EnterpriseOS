@@ -87,7 +87,8 @@ def enrich(s, u, data):
     data["products"] = items
     data["sales"] = []
     if {"sell", "finance", "dispatch"} & rights:
-        fields = "id,sku,customer,units,state,creator,created_at,updated_at,updated_by,note"
+        fields = """id,sku,customer,units,state,creator,created_at,updated_at,updated_by,note,
+            EXISTS(SELECT 1 FROM org_bills b WHERE b.org=org_sales.org AND b.sale=org_sales.id) AS invoiced"""
         if {"sell", "finance"} & rights:
             fields += ",price"
         condition = " AND creator=:login" if u["role"] == "sales" else ""
@@ -152,6 +153,8 @@ def change(s, u, sid, state, note=""):
         raise Missing("Sales order not found.")
     if u["role"] == "sales" and row["creator"] != u["login"]:
         raise HTTPException(403, "Only your own bookings can be cancelled.")
+    if state == "Cancelled" and run(s, "SELECT 1 FROM org_bills WHERE org=:org AND sale=:sid", sid=sid).first():
+        raise Conflict("An invoiced sale cannot be cancelled.")
     if row["state"] != "Booked":
         raise Conflict("This order is already closed.")
     run(s, """UPDATE org_sales SET state=:state,updated_by=:login,updated_at=:stamp,note=:note

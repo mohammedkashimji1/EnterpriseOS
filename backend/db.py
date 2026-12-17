@@ -5,7 +5,15 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, event, text
 
-from .schema import ACCESS, CATALOG, POSTGRES_ROLES, PRODUCTION, SQLITE_ROLES, VALUATION
+from .schema import (
+    ACCESS,
+    CATALOG,
+    OFFICE,
+    POSTGRES_ROLES,
+    PRODUCTION,
+    SQLITE_ROLES,
+    VALUATION,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "data" / "enterpriseos.db"
@@ -54,6 +62,7 @@ MIGRATIONS = [
     PRODUCTION,
     VALUATION,
     CATALOG,
+    OFFICE,
 ]
 
 
