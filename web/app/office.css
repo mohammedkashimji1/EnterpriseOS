@@ -175,6 +175,7 @@
   body button,
   body [role="status"],
   .op-message,
+  .protection,
   .internal-note,
   .statement .actions {
     display: none !important;

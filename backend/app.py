@@ -331,7 +331,9 @@ def make_app(url=None, demo=False, setup_key=None):
         """Count completed lots. Only finance roles receive costs and lot valuations."""
         with access.authorized(request) as (s, u):
             if not {"stock", "finance"} & access.ACCESS[u["role"]]:
-                raise HTTPException(403, "Your role does not include production history.")
+                raise HTTPException(
+                    403, "Your role does not include production history."
+                )
             return valuation.register(s, "finance" in access.ACCESS[u["role"]])
 
     @api.post("/api/production/{job}/costs", tags=["Production"], status_code=201)

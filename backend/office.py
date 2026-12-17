@@ -86,7 +86,13 @@ class Wages(Model):
     daily: int = Field(gt=0, le=100_000_000, strict=True)
     bonus: Money = 0
     deductions: Money = 0
-    deduction_rate: int = Field(default=0, strict=True, ge=0, le=10000, description="Basis points applied to gross pay")
+    deduction_rate: int = Field(
+        default=0,
+        strict=True,
+        ge=0,
+        le=10000,
+        description="Basis points applied to gross pay",
+    )
     in_cost: bool = Field(default=False, strict=True)
     expected_half_days: int = Field(ge=0, le=62, strict=True)
 
@@ -417,8 +423,9 @@ def report(s, period):
         expenses=expense,
         payroll=wages,
         net=sales - cost - expense - wages,
-        collections=amount("org_payments", "amount", "dated") - amount("org_payment_reversals","amount","dated"),
-        reversals=amount("org_payment_reversals","amount","dated"),
+        collections=amount("org_payments", "amount", "dated")
+        - amount("org_payment_reversals", "amount", "dated"),
+        reversals=amount("org_payment_reversals", "amount", "dated"),
         tax=amount("org_bills", "cgst+local_tax+igst", "dated"),
     )
 
@@ -451,20 +458,30 @@ def install(api):
 
     @api.post("/api/payments/{payment_id}/reverse")
     def reverse_payment(payment_id: Code, doc: Reversal, request: Request):
-        with access.authorized(request, "finance", True) as (s,u):
+        with access.authorized(request, "finance", True) as (s, u):
             lock(s)
-            row = run(s, """SELECT p.bill,p.amount,r.payment FROM org_payments p
+            row = run(
+                s,
+                """SELECT p.bill,p.amount,r.payment FROM org_payments p
                 LEFT JOIN org_payment_reversals r ON r.org=p.org AND r.payment=p.id
-                WHERE p.org=:org AND p.id=:id""",id=payment_id).first()
+                WHERE p.org=:org AND p.id=:id""",
+                id=payment_id,
+            ).first()
             if not row:
                 raise Missing("Payment not found.")
             if row.payment:
                 raise Conflict("This payment has already been reversed.")
-            run(s, """INSERT INTO org_payment_reversals VALUES(:org,:id,:amount,:dated,:reason,:creator)""",
-                id=payment_id,amount=row.amount,dated=business_day().isoformat(),
-                reason=doc.reason,creator=u["login"])
-            access.event(s,u,"Payment reversed",row.bill+" / "+payment_id)
-            return {"id":payment_id}
+            run(
+                s,
+                """INSERT INTO org_payment_reversals VALUES(:org,:id,:amount,:dated,:reason,:creator)""",
+                id=payment_id,
+                amount=row.amount,
+                dated=business_day().isoformat(),
+                reason=doc.reason,
+                creator=u["login"],
+            )
+            access.event(s, u, "Payment reversed", row.bill + " / " + payment_id)
+            return {"id": payment_id}
 
     @api.get("/api/people")
     def people(request: Request, period: Period):

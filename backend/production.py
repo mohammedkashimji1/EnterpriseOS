@@ -35,10 +35,14 @@ def jobs(s):
         )
     for row in rows(s, "SELECT job,sku,units FROM org_opening_issues WHERE org=:org"):
         parts[row["job"], row["sku"]]["lots"].append(
-            {"id": "Opening balance", "units": row["units"]})
-    for row in rows(s, "SELECT job,sku,units,adjustment FROM org_found_issues WHERE org=:org"):
+            {"id": "Opening balance", "units": row["units"]}
+        )
+    for row in rows(
+        s, "SELECT job,sku,units,adjustment FROM org_found_issues WHERE org=:org"
+    ):
         parts[row["job"], row["sku"]]["lots"].append(
-            {"id": "Count " + row["adjustment"], "units": row["units"]})
+            {"id": "Count " + row["adjustment"], "units": row["units"]}
+        )
     return list(index.values())
 
 
@@ -76,9 +80,13 @@ def reserve(s, u, build):
 
 def allocate(s, sku, units):
     """Use opening quantities first, then positive lots in recording order."""
-    for lot in rows(s, """SELECT origin,lot,remaining,price FROM stock_lots
+    for lot in rows(
+        s,
+        """SELECT origin,lot,remaining,price FROM stock_lots
                WHERE org=:org AND sku=:sku AND remaining>0
-               ORDER BY recorded,origin,lot""",sku=sku):
+               ORDER BY recorded,origin,lot""",
+        sku=sku,
+    ):
         take = min(units, int(lot["remaining"]))
         yield lot["origin"], lot["lot"], take, lot["price"]
         units -= take
@@ -88,21 +96,40 @@ def allocate(s, sku, units):
 
 
 def issue(s, job):
-    requirements = rows(s, "SELECT sku,units FROM org_requirements WHERE org=:org AND job=:job",job=job)
+    requirements = rows(
+        s, "SELECT sku,units FROM org_requirements WHERE org=:org AND job=:job", job=job
+    )
     if not requirements:
         raise Conflict("No materials to issue.")
     for part in requirements:
         sku = part["sku"]
-        for origin, lot, units, _ in allocate(s,sku,part["units"]):
+        for origin, lot, units, _ in allocate(s, sku, part["units"]):
             if origin == "Opening":
-                run(s, "INSERT INTO org_opening_issues VALUES(:org,:job,:sku,:units)",
-                    sku=sku, job=job, units=units)
+                run(
+                    s,
+                    "INSERT INTO org_opening_issues VALUES(:org,:job,:sku,:units)",
+                    sku=sku,
+                    job=job,
+                    units=units,
+                )
             elif origin == "Count":
-                run(s, "INSERT INTO org_found_issues VALUES(:org,:job,:sku,:lot,:units)",
-                    sku=sku, job=job, lot=lot, units=units)
+                run(
+                    s,
+                    "INSERT INTO org_found_issues VALUES(:org,:job,:sku,:lot,:units)",
+                    sku=sku,
+                    job=job,
+                    lot=lot,
+                    units=units,
+                )
             else:
-                run(s, "INSERT INTO org_issues VALUES(:org,:job,:sku,:lot,:units)",
-                    sku=sku, job=job, lot=lot, units=units)
+                run(
+                    s,
+                    "INSERT INTO org_issues VALUES(:org,:job,:sku,:lot,:units)",
+                    sku=sku,
+                    job=job,
+                    lot=lot,
+                    units=units,
+                )
 
 
 def transition(s, u, job, state, reason=""):
@@ -117,7 +144,11 @@ def transition(s, u, job, state, reason=""):
         raise Conflict(f"Order is already {previous.lower()}. Refresh the list.")
     if state == "Completed":
         issue(s, job)
-    if state == "Reversed" and run(s, """SELECT 1 FROM org_catalog c JOIN org_builds b
+    if (
+        state == "Reversed"
+        and run(
+            s,
+            """SELECT 1 FROM org_catalog c JOIN org_builds b
             ON b.org=c.org AND b.model=c.name
             WHERE b.org=:org AND b.id=:job AND c.kind='Finished'
             AND c.opening + COALESCE((SELECT SUM(d.delta) FROM org_counts d
@@ -125,8 +156,12 @@ def transition(s, u, job, state, reason=""):
                 WHERE x.org=c.org AND x.model=c.name AND x.state='Completed' AND x.id<>:job),0)
             < COALESCE((SELECT SUM(a.units) FROM org_sales a
                 WHERE a.org=c.org AND a.sku=c.sku AND a.state<>'Cancelled'),0)""",
-            job=job).first():
-        raise Conflict("Reversal would leave insufficient stock after adjustments or sales.")
+            job=job,
+        ).first()
+    ):
+        raise Conflict(
+            "Reversal would leave insufficient stock after adjustments or sales."
+        )
     run(
         s,
         """UPDATE org_builds SET state=:state,updated_at=:stamp,updated_by=:login,reason=:reason

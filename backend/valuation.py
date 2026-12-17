@@ -65,18 +65,32 @@ def register(s, finance):
         row["value"] = row["units"] * row["price"]
         batch["lots"].append(row)
         batch["materials"] += row["value"]
-    for row in rows(s, """SELECT i.job,i.sku,i.units,c.opening_cost AS price
+    for row in rows(
+        s,
+        """SELECT i.job,i.sku,i.units,c.opening_cost AS price
                 FROM org_opening_issues i JOIN org_catalog c ON c.org=i.org AND c.sku=i.sku
-                WHERE i.org=:org ORDER BY i.sku"""):
+                WHERE i.org=:org ORDER BY i.sku""",
+    ):
         batch = index[row.pop("job")]
-        row.update(receipt_id="Opening balance", order_id="—", value=row["units"] * row["price"])
+        row.update(
+            receipt_id="Opening balance",
+            order_id="—",
+            value=row["units"] * row["price"],
+        )
         batch["lots"].insert(0, row)
         batch["materials"] += row["value"]
-    for row in rows(s, """SELECT i.job,i.sku,i.units,i.adjustment,c.unit_cost AS price
+    for row in rows(
+        s,
+        """SELECT i.job,i.sku,i.units,i.adjustment,c.unit_cost AS price
             FROM org_found_issues i JOIN org_counts c ON i.org=c.org AND i.adjustment=c.id
-            WHERE i.org=:org ORDER BY c.stamp,c.id"""):
+            WHERE i.org=:org ORDER BY c.stamp,c.id""",
+    ):
         batch = index[row.pop("job")]
-        row.update(receipt_id="Count " + row.pop("adjustment"),order_id="—",value=row["units"]*row["price"])
+        row.update(
+            receipt_id="Count " + row.pop("adjustment"),
+            order_id="—",
+            value=row["units"] * row["price"],
+        )
         batch["lots"].append(row)
         batch["materials"] += row["value"]
     for row in rows(
@@ -150,9 +164,15 @@ def reconciliation(s):
         for r in rows(s, "SELECT remaining,price FROM stock_lots WHERE org=:org")
     )
     opening = 0
-    for lot in rows(s, "SELECT opening,remaining,price FROM opening_lots WHERE org=:org"):
+    for lot in rows(
+        s, "SELECT opening,remaining,price FROM opening_lots WHERE org=:org"
+    ):
         opening += lot["opening"] * lot["price"]
-    adjustments = int(run(s, "SELECT COALESCE(SUM(value_change),0) FROM org_counts WHERE org=:org").scalar_one())
+    adjustments = int(
+        run(
+            s, "SELECT COALESCE(SUM(value_change),0) FROM org_counts WHERE org=:org"
+        ).scalar_one()
+    )
     goods = register(s, True)
     net = sum(r["net"] for r in lines)
     return dict(

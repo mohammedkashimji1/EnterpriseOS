@@ -63,7 +63,9 @@ class Credentials(Model):
 
 
 class SignIn(Credentials):
-    role: Literal["owner", "admin", "accountant", "warehouse", "engineer", "sales", "factory", ""] = ""
+    role: Literal[
+        "owner", "admin", "accountant", "warehouse", "engineer", "sales", "factory", ""
+    ] = ""
 
 
 class Registration(Credentials):
@@ -256,7 +258,9 @@ def manage(scope, actor, role):
 
 
 def check_password(s, user, password):
-    pw = run(s, "SELECT password_hash FROM users WHERE login=:login", login=user["login"]).scalar_one()
+    pw = run(
+        s, "SELECT password_hash FROM users WHERE login=:login", login=user["login"]
+    ).scalar_one()
     if not matches(password, pw):
         raise HTTPException(400, "Current password is incorrect.")
 
@@ -340,7 +344,9 @@ def install(api):
                 + (" FOR UPDATE" if c.dialect.name == "postgresql" else ""),
                 login=doc.login,
             ).first()
-            if not matches(doc.password, row[0] if row else None) or (doc.role and row[2] != doc.role):
+            if not matches(doc.password, row[0] if row else None) or (
+                doc.role and row[2] != doc.role
+            ):
                 raise HTTPException(
                     401,
                     "Check your username, password and role or contact your administrator.",
@@ -366,9 +372,14 @@ def install(api):
             limit(u["login"])
             check_password(s, u, doc.password)
             code = secrets.token_urlsafe(32)
-            run(s, """INSERT INTO owner_recovery(login,code_hash,expires) VALUES(:login,:token,:until)
+            run(
+                s,
+                """INSERT INTO owner_recovery(login,code_hash,expires) VALUES(:login,:token,:until)
                     ON CONFLICT(login) DO UPDATE SET code_hash=excluded.code_hash,expires=excluded.expires""",
-                login=u["login"], token=digest(code), until=clock()+90*86400)
+                login=u["login"],
+                token=digest(code),
+                until=clock() + 90 * 86400,
+            )
             event(s, u, "Owner recovery code generated", u["login"])
             succeeded(u["login"])
             return {"code": code}
@@ -380,24 +391,42 @@ def install(api):
             check_password(s, u, doc.password)
             succeeded(u["login"])
             event(s, u, "Backup key viewed", u["login"])
-            return {"code": run(s, "SELECT encoded FROM backup_key WHERE singleton=1").scalar_one()}
+            return {
+                "code": run(
+                    s, "SELECT encoded FROM backup_key WHERE singleton=1"
+                ).scalar_one()
+            }
 
     @api.post("/api/auth/recover-owner")
     def recover_owner(doc: OwnerReset):
         limit(doc.login)
         with transaction(api.state.db, write=True) as c:
             # Consume the code in the same transaction as revoking every session.
-            removed = sql(c, """DELETE FROM owner_recovery WHERE login=:login
+            removed = sql(
+                c,
+                """DELETE FROM owner_recovery WHERE login=:login
                 AND code_hash=:token AND expires>:ts
                 AND EXISTS(SELECT 1 FROM membership WHERE login=:login AND org='home'
                            AND active=1 AND role='owner')""",
-                login=doc.login, token=digest(doc.code), ts=clock())
+                login=doc.login,
+                token=digest(doc.code),
+                ts=clock(),
+            )
             if removed.rowcount != 1:
                 raise HTTPException(400, "Invalid or expired owner recovery code.")
-            sql(c, "UPDATE users SET password_hash=:pw WHERE login=:login",
-                pw=hashed(doc.password), login=doc.login)
+            sql(
+                c,
+                "UPDATE users SET password_hash=:pw WHERE login=:login",
+                pw=hashed(doc.password),
+                login=doc.login,
+            )
             sql(c, "DELETE FROM sessions WHERE login=:login", login=doc.login)
-            event(Scope(c, "home"), {"login":doc.login}, "Owner password recovered", doc.login)
+            event(
+                Scope(c, "home"),
+                {"login": doc.login},
+                "Owner password recovered",
+                doc.login,
+            )
         succeeded(doc.login)
         return {"ok": True}
 
@@ -443,8 +472,14 @@ def install(api):
             )
             if doc.examples:
                 from .demo import seed
+
                 seed(Scope(s.conn, org))
-            event(Scope(s.conn, org), u, "Training company created" if doc.examples else "Company created", doc.name)
+            event(
+                Scope(s.conn, org),
+                u,
+                "Training company created" if doc.examples else "Company created",
+                doc.name,
+            )
             return issue(s.conn, req, response, u["login"], org)
 
     @api.post("/api/companies/switch")

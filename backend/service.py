@@ -59,11 +59,21 @@ def create_order(c, order):
         stamp=now(),
     )
     for line in sorted(order.lines, key=lambda x: x.sku):
-        run(c, """INSERT INTO org_catalog(org,sku,name,kind)
+        run(
+            c,
+            """INSERT INTO org_catalog(org,sku,name,kind)
             VALUES(:org,:sku,:name,'Component') ON CONFLICT DO NOTHING""",
-            sku=line.sku, name=line.name)
-        if run(c, "SELECT kind FROM org_catalog WHERE org=:org AND sku=:sku",
-               sku=line.sku).scalar_one() != "Component":
+            sku=line.sku,
+            name=line.name,
+        )
+        if (
+            run(
+                c,
+                "SELECT kind FROM org_catalog WHERE org=:org AND sku=:sku",
+                sku=line.sku,
+            ).scalar_one()
+            != "Component"
+        ):
             raise Conflict("Choose a component SKU for this purchase.")
         run(
             c,
@@ -296,12 +306,25 @@ def workspace(c):
             item["inbound"] += line["units"] - line["received"]
             item["returned"] += line["returned"]
             item["value"] += (line["received"] - line["returned"]) * line["price"]
-    for part in rows(c, """SELECT p.sku,p.name,c.opening,c.opening_cost FROM org_products p
+    for part in rows(
+        c,
+        """SELECT p.sku,p.name,c.opening,c.opening_cost FROM org_products p
          JOIN org_catalog c ON c.org=p.org AND c.sku=p.sku
-         WHERE p.org=:org ORDER BY p.sku"""):
+         WHERE p.org=:org ORDER BY p.sku""",
+    ):
         sku = part["sku"]
-        item = stock.setdefault(sku, dict(sku=sku, name=part["name"], received=0,
-            returned=0, inbound=0, value=0, price=part["opening_cost"]))
+        item = stock.setdefault(
+            sku,
+            dict(
+                sku=sku,
+                name=part["name"],
+                received=0,
+                returned=0,
+                inbound=0,
+                value=0,
+                price=part["opening_cost"],
+            ),
+        )
         item["opening"] = part["opening"]
         item.update(value=0, adjustment=0)
     for item in stock.values():
@@ -316,11 +339,19 @@ def workspace(c):
         stock[line["sku"]][key] = int(line["qty"])
     for lot in rows(c, "SELECT sku,remaining,price FROM stock_lots WHERE org=:org"):
         stock[lot["sku"]]["value"] += int(lot["remaining"]) * lot["price"]
-    for line in rows(c, "SELECT sku,SUM(delta) AS net FROM org_counts WHERE org=:org GROUP BY sku"):
+    for line in rows(
+        c, "SELECT sku,SUM(delta) AS net FROM org_counts WHERE org=:org GROUP BY sku"
+    ):
         if line["sku"] in stock:
             stock[line["sku"]]["adjustment"] = int(line["net"])
     for item in stock.values():
-        item["on_hand"] = item["opening"] + item["adjustment"] + item["received"] - item["consumed"] - item["returned"]
+        item["on_hand"] = (
+            item["opening"]
+            + item["adjustment"]
+            + item["received"]
+            - item["consumed"]
+            - item["returned"]
+        )
         item["available"] = item["on_hand"] - item["reserved"]
     designs = {}
     for part in rows(

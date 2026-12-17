@@ -2,7 +2,7 @@
 
 A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.6.0 · Private local development build**
+**Version 0.7.0 · Private local development build**
 
 ## Start the full app on Windows
 
@@ -12,11 +12,20 @@ The full app runs on the computer where you start it. The local address only wor
 
 Double-click **Start-EnterpriseOS.cmd**. The launcher opens [EnterpriseOS](http://127.0.0.1:8421/) when the server is ready. On a new checkout it installs the dependencies and builds the interface. Keep the terminal open while working. Use Ctrl+C to stop the app.
 
-1. On the first launch, enter your name, a company name, a username and a password of at least 12 characters. Select **Create owner account**. Save your password securely. There is no self-service password recovery yet.
+1. On the first launch, enter your name, a company name, a username and a password of at least 12 characters. Select **Create owner account**. Save your password securely. Once signed in, save the two separate recovery items below.
 2. The launcher fills the one-time setup code. If you opened the address directly, reopen the launcher or enter the code from `.runtime/owner-setup.txt`. Keep it private. The default local setup removes the file after registration.
 3. New installations start empty. Existing local records stay in the first company. Use **Workspace → New company** to start a separate empty business or choose **Training** to load examples. Name the training company distinctly. Training records stay separate from other companies.
 
 Each database has its own owner and accounts. The app uses a local sign-in separate from GitHub. Only the first owner can self-register. Sessions expire after eight hours. You can change your password in **Workspace**.
+
+## Protect your owner account and backups
+
+Only the owner can perform these actions. Each requires the current password. The secret disappears from the screen after one minute or when you select **Hide**.
+
+1. In **Workspace → Owner recovery**, select **Generate recovery code** and save it privately. It works once for 90 days. Generating another code or changing your password invalidates it. If locked out, choose **Recover owner account** at sign-in. Enter your username, the code and a new password. All existing owner sessions are revoked. Sign in again and generate a replacement code.
+2. In **Backups → Show backup key**, save the 64-character key in a password manager separate from your database and backup files. You can view this same key again with your password while the original database is available. A password change leaves the backup key unchanged. If the database and key are both lost, the encrypted files cannot be opened.
+
+The recovery code resets an owner's login. The backup key opens snapshots. Neither can replace the other. A restored copy has its own key and no active recovery codes.
 
 ## Start with your products
 
@@ -31,6 +40,12 @@ WOOD-1,Oak board,Component,pcs,Materials,Oak panel,10,125.50,,3
 DSK-1,Oak desk,Finished,pcs,Office,Two drawers,4,,6500,1
 ```
 
+## Correct a physical count
+
+As owner or administrator, open **Products → Count stock** on the relevant row. Include reserved units in the physical total. Give the count a unique reference and a reason. If extra components are found, enter their verified unit cost. Review the difference before saving. A count cannot reduce stock below reservations. If the balance changed during counting, refresh and recount.
+
+Open **Count stock** again for the original balance, new balance, operator, date, reason and affected component lots. To correct a mistake, record a fresh count. Each entry stays in the history. Component shortages draw from the oldest available lots. Extra components form a separately valued lot. Inventory, planning, sales availability and reconciliation reflect the new balances. Finished product counts change quantities only. Corrections do not create invoices, purchase journal entries or P&L expenses.
+
 ## Book and dispatch
 
 Open **Sales orders → New sales order**, enter a reference and customer, then select one finished SKU and a quantity. Booking holds available stock at the current catalogue price. It does not reduce physical on-hand quantities. Cancelling an uninvoiced open order requires a reason and releases the reservation. Dispatch confirms physical shipment of the whole order and cannot be undone in this version. Production reversals cannot leave booked or dispatched orders short.
@@ -44,20 +59,25 @@ Open **Sales orders → New sales order**, enter a reference and customer, then 
 3. In **GST invoices → New invoice**, choose a booked or dispatched order. Enter the HSN, tax rate, place of supply and verified cost per unit. Check the delivery address and reverse charge setting. The ordinary domestic calculation compares the seller's state code to the place of supply. It splits local tax into CGST and the selected SGST or UTGST, or calculates IGST for a different state. Reverse charge adds no tax to the amount payable to the seller.
 4. Check the amounts before recording. The app numbers invoices by financial year starting in April. Each order allows one invoice. Issuing locks the invoice details and blocks cancellation of the sale. Contact edits leave the issued details intact. Dispatch is a separate stock action.
 5. Open the invoice number to review payments and print or save a PDF. Use **Record payment** for money already received. Enter a unique reference for each full or partial payment. Overpayments are blocked. The app records the payment on the current business date.
+6. To correct a payment entry, open the invoice number, select **Reverse payment** and enter the reason. A full reversal reopens the balance and reduces net collections on the correction date. The original receipt stays in history. Enter the replacement with a new reference. This action sends no refund.
 
-Check your tax treatment and document requirements with your accountant before live use. The app does not classify goods, determine the correct rate, validate registration status, generate an IRN, file returns or transfer money. It has no sales credit notes or corrections for issued invoices and posted payments yet.
+In **GST invoices → Monthly GST sales register**, choose the month and select **Export GST CSV**. The export includes all issued sales invoices for that month, including paid ones, with the recorded GSTIN, HSN, taxable amount and tax split. Handle the CSV as confidential customer data. It is a review file.
+
+Check your tax treatment and document requirements with your accountant before live use. The app does not classify goods, determine the correct rate, validate registration status, generate an IRN, file returns or transfer money. Sales credit notes and issued invoice amendments are still pending.
 
 ## Attendance, pay and monthly results
 
-- **Attendance & pay** uses employee accounts in the selected company. Mark each working date. Present and paid leave count as one day, half days count as 0.5 and unmarked or absent days contribute zero. You can change a date before finalising. Review omissions and select a completed month to finalise. Gross pay is daily pay times paid days plus bonus. Enter deductions manually. Finalising locks attendance and pay for that employee and month. Record payment only after paying the employee separately.
-- **Profit & loss** shows the selected month's invoiced revenue before GST, less the unit costs entered when invoicing, operating expenses and gross payroll. Mark payroll already included in product costs to avoid counting those wages twice. Enter other expenses once. Collections use the payment date and appear separately. Unbilled shipments and pending payroll are excluded. This is a management report based on entered values. It does not perform statutory payroll calculations, bank reconciliation or a full ledger close.
+- **Attendance & pay** uses employee accounts in the selected company. Mark each working date. Present and paid leave count as one day, half days count as 0.5 and unmarked or absent days contribute zero. You can change a date before finalising. Review omissions and select a completed month to finalise. Gross pay is daily pay times paid days plus bonus. Enter a fixed deduction, a percentage of gross pay or both. The rate includes the bonus in its base. The app rounds the percentage amount to the nearest paise and adds the fixed deduction. Review the preview and avoid entering the same deduction twice. Finalising locks attendance and pay for that employee and month. Record payment only after paying the employee separately.
+- **Profit & loss** shows the selected month's invoiced revenue before GST, less the unit costs entered when invoicing, operating expenses and gross payroll. Mark payroll already included in product costs to avoid counting those wages twice. Enter other expenses once. Net collections use the payment and reversal dates and appear separately. Unbilled shipments and pending payroll are excluded. This is a management report based on entered values. It does not perform statutory payroll calculations, bank reconciliation or a full ledger close.
 - **Ask EnterpriseOS** matches a question locally to eight supported topics using TF-IDF similarity. Try “Which invoices are unpaid?” or “How many units can we build now?” Answers use records available to the signed-in role. The selected month applies to profit and payroll. The other topics use current data. The assistant has no external model connection and cannot change records.
 
 ## Back up and recover
 
 The owner can use **Backups → Back up now** before major changes or at the end of a shift. The full app also checks on startup, hourly while running and at clean shutdown for a daily snapshot after owner registration. An existing daily copy is kept unchanged. Records entered after that copy require a later snapshot. No automatic copies are created while the app is closed.
 
-The active business tables from SQLite or PostgreSQL are saved as a portable SQLite file with a matching SHA-256 checksum in `.runtime/backups`. This includes all companies, business records and account password hashes. Sessions, pending activation codes and obsolete pre-migration tables are excluded. Backups are **unencrypted** and retained until you remove them. Limit access to the project directory, review any cloud sync settings, monitor free space and keep a protected copy of both files off the device. A checksum detects accidental damage. Use only trusted backups.
+Each new snapshot is an AES-256-GCM encrypted file (`.eos`) with a matching SHA-256 checksum in `.runtime/backups`. Keep both files together with their original names. Snapshots include active business tables across all companies and account password hashes. The app excludes sessions, pending activation codes, owner recovery codes, the backup key and obsolete pre-migration tables. Backups remain until you remove them.
+
+The working database contains the backup key, so protect the database as well as the app folder. The live database, temporary files during creation, restored copies, exported CSVs and previous v0.6 SQLite snapshots are **unencrypted**. Review cloud sync settings if your folder is inside OneDrive. Keep a protected copy off the device and check the available disk space. Restore only trusted snapshots.
 
 To check a recovery without replacing live records, select **Recovery steps**, copy the snapshot name and stop the app. Use the matching version. In a fresh PowerShell window in the project directory, run the following commands. Paste the filename alone at the prompt.
 
@@ -66,7 +86,7 @@ $name = Read-Host "Snapshot filename"
 .\.venv\Scripts\python.exe -m backend.recovery $name
 ```
 
-After successful verification, copy the new database path printed by the command. Open that separate database for inspection in the same PowerShell window.
+For an encrypted snapshot, type the saved backup key into the hidden prompt. The tool verifies the checksum, decrypts the file, and checks database consistency before writing a separate copy. Legacy v0.6 snapshots use their checksum and database checks. After successful verification, copy the new database path printed by the command. Open that separate database for inspection in the same PowerShell window.
 
 ```powershell
 $copy = Get-Item -LiteralPath (Read-Host "Full path of the verified recovery copy") -ErrorAction Stop
@@ -74,7 +94,7 @@ $env:ENTERPRISEOS_DB = "sqlite:///" + $copy.FullName.Replace("\", "/")
 .\.venv\Scripts\python.exe local.py serve --port 8422 --open
 ```
 
-Sign in using the password in effect at backup time. Check companies, stock, invoices, payments and payroll. Renew pending invitations if you adopt this copy. Stop with Ctrl+C and close this PowerShell window to clear the temporary database setting. The regular launcher continues to use the original database. Recovery does not overwrite the original or import records into PostgreSQL.
+Sign in using the password in effect at backup time. Check companies, stock, invoices, payments and payroll. Renew pending invitations, generate a fresh owner recovery code and save the new backup key if you adopt this copy. Retain the earlier key for older snapshots. Stop with Ctrl+C and close this PowerShell window to clear the temporary database setting. The regular launcher continues to use the original database. Recovery does not overwrite the original or import records into PostgreSQL.
 
 ## Access and companies
 
@@ -161,7 +181,7 @@ Next.js exports static files to `web/out`. FastAPI serves the interface and API 
 npm.cmd install --prefix .runtime --ignore-scripts --no-fund --no-audit @embedded-postgres/windows-x64@17.12.0-beta.19
 ```
 
-Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses.
+Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses. Migration 7 adds owner recovery and a per-database backup key. Migration 8 adds count history and lot tracking. Migration 9 adds payment reversals and pay deduction rates.
 
 ### Checks
 
@@ -171,7 +191,7 @@ Keep local databases, runtime files and credentials out of Git. Switching databa
 npm.cmd --prefix web run check
 ```
 
-Tests cover three-way matching, partial and concurrent deliveries, immutable revisions, migration, owner registration, access control, company isolation, session revocation, offline docs, journal reversals, tax calculations, competing payments, payroll locks, assistant permissions and snapshot recovery. Local PostgreSQL tests use temporary schemas. Tests use SQLite on a machine without local PostgreSQL unless `ENTERPRISEOS_TEST_POSTGRES` points to a dedicated test database.
+Tests cover three-way matching, partial and concurrent deliveries, immutable revisions, migration, owner registration, access control, company isolation, session revocation, offline docs, journal reversals, tax calculations, competing payments, payroll locks, assistant permissions and snapshot recovery. Upgrade checks open a fictional v0.6 backup and verify that the original file and historical net pay stay unchanged. Local PostgreSQL tests use temporary schemas. Tests use SQLite on a machine without local PostgreSQL unless `ENTERPRISEOS_TEST_POSTGRES` points to a dedicated test database.
 
 The read-only GitHub Actions workflow runs on relevant pushes to `develop`. It checks SQLite, a temporary PostgreSQL cluster, TypeScript, the production build and Chrome workflows using fictional data. It does not deploy the app.
 
@@ -181,6 +201,5 @@ This is a private, single-computer prototype. Different employees sign in on the
 
 The app supports whole-unit quantities, single-product sales orders, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
-1. Add owner account recovery, encrypted backup storage and audited stock corrections.
-2. Support multiple sales lines, partial dispatch, customer returns, credit notes and payment corrections.
-3. Evaluate supplier delay estimates against representative historical orders and review access controls before any network deployment.
+1. Support multiple sales lines, partial dispatch, customer returns and credit notes.
+2. Evaluate supplier delay estimates against representative historical orders and review access controls before any network deployment.

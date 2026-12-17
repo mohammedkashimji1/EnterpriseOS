@@ -133,7 +133,9 @@ def migrate(engine):
             raise RuntimeError("Database is newer than this app.")
         for number, statements in enumerate(MIGRATIONS[version:], version + 1):
             if number == 5:
-                roles = SQLITE_ROLES if conn.dialect.name == "sqlite" else POSTGRES_ROLES
+                roles = (
+                    SQLITE_ROLES if conn.dialect.name == "sqlite" else POSTGRES_ROLES
+                )
                 for statement in roles:
                     conn.execute(text(statement))
             for statement in statements:

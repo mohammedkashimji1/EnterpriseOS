@@ -13,9 +13,7 @@ LOTS = """SELECT b.lot AS receipt_id,b.order_id,b.sku,b.price,b.remaining,o.supp
 
 
 def lots(s, sku=None):
-    query = (
-        LOTS + (" AND b.sku=:sku" if sku else "") + " ORDER BY b.lot DESC,b.sku"
-    )
+    query = LOTS + (" AND b.sku=:sku" if sku else "") + " ORDER BY b.lot DESC,b.sku"
     data = rows(s, query, sku=sku)
     for l in data:
         l["remaining"] = int(l["remaining"])

@@ -91,29 +91,39 @@ class OfficeTests(ApiCase):
         self.setup_sale()
         bill = self.post("/api/billing", BILL)
         paid = dict(id="P1", amount=47200, bill=bill["id"], method="Bank")
-        self.post("/api/payments",paid)
-        path="/api/payments/P1/reverse"
-        reason=dict(reason="Wrong reference")
-        self.post(path,{},422)
-        self.post(path,reason,200)
-        self.post(path,reason,409)
-        result=self.api.get("/api/billing").json()[0]
-        self.assertEqual(result["balance"],47200)
-        self.assertEqual(result["payments"][0]["reversal_reason"],reason["reason"])
-        self.post("/api/payments",paid,409)
-        self.post("/api/payments",dict(paid,id="P2",amount=30000))
-        results=self.api.get("/api/profit?period="+MONTH).json()
-        self.assertEqual((results["collections"],results["reversals"],results["sales"]),(30000,47200,40000))
+        self.post("/api/payments", paid)
+        path = "/api/payments/P1/reverse"
+        reason = dict(reason="Wrong reference")
+        self.post(path, {}, 422)
+        self.post(path, reason, 200)
+        self.post(path, reason, 409)
+        result = self.api.get("/api/billing").json()[0]
+        self.assertEqual(result["balance"], 47200)
+        self.assertEqual(result["payments"][0]["reversal_reason"], reason["reason"])
+        self.post("/api/payments", paid, 409)
+        self.post("/api/payments", dict(paid, id="P2", amount=30000))
+        results = self.api.get("/api/profit?period=" + MONTH).json()
+        self.assertEqual(
+            (results["collections"], results["reversals"], results["sales"]),
+            (30000, 47200, 40000),
+        )
 
     def test_deduction_rounding_and_invalid_net(self):
-        mark=dict(employee=OWNER["login"],dated=PAST.isoformat(),state="Present")
-        self.post("/api/attendance",mark,200)
-        doc=dict(employee=OWNER["login"],period=LAST,daily=10005,expected_half_days=2,deductions=100,deduction_rate=1000)
-        self.post("/api/payroll",dict(doc,deduction_rate=10001),422)
-        self.post("/api/payroll",dict(doc,deduction_rate=10000),409)
-        self.assertEqual(self.post("/api/payroll",doc)["net"],8904)
-        record=self.api.get("/api/people?period="+LAST).json()["wages"][0]
-        self.assertEqual((record["deductions"],record["rate_amount"]),(1101,1001))
+        mark = dict(employee=OWNER["login"], dated=PAST.isoformat(), state="Present")
+        self.post("/api/attendance", mark, 200)
+        doc = dict(
+            employee=OWNER["login"],
+            period=LAST,
+            daily=10005,
+            expected_half_days=2,
+            deductions=100,
+            deduction_rate=1000,
+        )
+        self.post("/api/payroll", dict(doc, deduction_rate=10001), 422)
+        self.post("/api/payroll", dict(doc, deduction_rate=10000), 409)
+        self.assertEqual(self.post("/api/payroll", doc)["net"], 8904)
+        record = self.api.get("/api/people?period=" + LAST).json()["wages"][0]
+        self.assertEqual((record["deductions"], record["rate_amount"]), (1101, 1001))
 
     def test_interstate_and_company_boundary(self):
         self.setup_sale()
@@ -234,9 +244,31 @@ class OfficeTests(ApiCase):
                 self.assertEqual(c.get("/api/" + path).status_code, 403)
             self.assertEqual(c.post("/api/contacts", json=BUYER).status_code, 403)
             for action in ("owner-code", "backup-key"):
-                self.assertEqual(c.post("/api/auth/"+action,json={"password":"test-unique-2026"}).status_code, 403)
-            self.assertEqual(c.post("/api/counts",json=dict(id="SC-1",sku="TABLE-1",previous=2,counted=3,reason="No access")).status_code,403)
-            self.assertEqual(c.post("/api/payments/P1/reverse",json=dict(reason="No access")).status_code,403)
+                self.assertEqual(
+                    c.post(
+                        "/api/auth/" + action, json={"password": "test-unique-2026"}
+                    ).status_code,
+                    403,
+                )
+            self.assertEqual(
+                c.post(
+                    "/api/counts",
+                    json=dict(
+                        id="SC-1",
+                        sku="TABLE-1",
+                        previous=2,
+                        counted=3,
+                        reason="No access",
+                    ),
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                c.post(
+                    "/api/payments/P1/reverse", json=dict(reason="No access")
+                ).status_code,
+                403,
+            )
             self.assertNotIn("gstin", c.get("/api/workspace").text)
             answer = c.post(
                 "/api/advisor",
@@ -257,12 +289,22 @@ class OfficeTests(ApiCase):
                 asyncio.run(run_session())
             files = recovery.snapshots(folder)
             self.assertEqual(len(files), 1)
-            key = self.post("/api/auth/backup-key", {"password": OWNER["password"]}, 200)["code"]
+            key = self.post(
+                "/api/auth/backup-key", {"password": OWNER["password"]}, 200
+            )["code"]
             recovery.recover(folder, files[0].name, key)
 
     def test_database_snapshot_and_verified_recovery(self):
         self.setup_sale()
-        self.post("/api/billing", BILL)
+        bid = self.post("/api/billing", BILL)["id"]
+        self.post(
+            "/api/counts",
+            dict(id="SC-5", sku="TABLE-1", previous=2, counted=5, reason="Recount"),
+        )
+        self.post(
+            "/api/payments", dict(id="SAVED", bill=bid, amount=100, method="Bank")
+        )
+        self.post("/api/payments/SAVED/reverse", dict(reason="Wrong ID"), 200)
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "backups"
             self.api.app.state.backup_folder = folder
@@ -272,11 +314,13 @@ class OfficeTests(ApiCase):
             backup = self.post("/api/backups", {})["name"]
             self.assertEqual(len(self.api.get("/api/backups").json()["files"]), 2)
             self.assertTrue(backup.endswith(".eos"))
-            self.assertFalse((folder/backup).read_bytes().startswith(b"SQLite"))
+            self.assertFalse((folder / backup).read_bytes().startswith(b"SQLite"))
             self.assertFalse(list(folder.glob("*.sqlite")))
             with self.assertRaises(ValueError):
-                recovery.recover(folder, backup, "00"*32)
-            key = self.post("/api/auth/backup-key", {"password": OWNER["password"]}, 200)["code"]
+                recovery.recover(folder, backup, "00" * 32)
+            key = self.post(
+                "/api/auth/backup-key", {"password": OWNER["password"]}, 200
+            )["code"]
             copy = recovery.recover(folder, backup, key)
             with TestClient(
                 make_app("sqlite:///" + copy.as_posix(), setup_key=KEY)
@@ -286,14 +330,22 @@ class OfficeTests(ApiCase):
                 self.assertEqual(
                     other.post("/api/auth/login", json=OWNER).status_code, 200
                 )
-                self.assertEqual(other.get("/api/billing").json()[0]["total"], 47200)
+                saved = other.get("/api/billing").json()[0]
+                self.assertEqual(saved["total"], 47200)
+                self.assertEqual(saved["balance"], 47200)
+                self.assertEqual(saved["payments"][0]["reversal_reason"], "Wrong ID")
+                self.assertEqual(
+                    other.get("/api/counts?sku=TABLE-1").json()[0]["counted"], 5
+                )
                 separate = recovery.capture(other.app.state.db, folder)
                 self.assertIsNotNone(separate)
                 self.assertEqual(len(self.api.get("/api/backups").json()["files"]), 2)
             (folder / name).write_bytes(b"damaged test backup")
             with self.assertRaises(ValueError):
                 recovery.recover(folder, name, key)
-            (folder/name).with_suffix(".sha256").write_text(recovery.digest(folder/name),encoding="ascii")
+            (folder / name).with_suffix(".sha256").write_text(
+                recovery.digest(folder / name), encoding="ascii"
+            )
             with self.assertRaises(ValueError):
                 recovery.recover(folder, name, key)
             with self.assertRaises(ValueError):

@@ -66,8 +66,11 @@ HEADER = b"EnterpriseOS-backup-v1\0"
 
 
 def initialize_key(c):
-    c.execute(text("""INSERT INTO backup_key(singleton,encoded) VALUES(1,:code)
-                 ON CONFLICT(singleton) DO NOTHING"""), {"code": secrets.token_hex(32)})
+    c.execute(
+        text("""INSERT INTO backup_key(singleton,encoded) VALUES(1,:code)
+                 ON CONFLICT(singleton) DO NOTHING"""),
+        {"code": secrets.token_hex(32)},
+    )
 
 
 def open_backup(path, key, output):
@@ -82,8 +85,10 @@ def open_backup(path, key, output):
             raise ValueError("Invalid backup format.")
         try:
             cipher = AESGCM(bytes.fromhex(key))
-            payload = data[len(HEADER):]
-            plain = cipher.decrypt(payload[:12],payload[12:], HEADER + path.name.encode("ascii"))
+            payload = data[len(HEADER) :]
+            plain = cipher.decrypt(
+                payload[:12], payload[12:], HEADER + path.name.encode("ascii")
+            )
         except (InvalidTag, ValueError) as exc:
             raise ValueError("Wrong backup key or damaged snapshot.") from exc
         output.write_bytes(plain)
@@ -169,7 +174,9 @@ def capture(engine, folder, manual=False):
                     "SELECT 1 FROM membership WHERE role='owner' AND active=1"
                 ).first():
                     return None
-                key = source.exec_driver_sql("SELECT encoded FROM backup_key WHERE singleton=1").scalar_one()
+                key = source.exec_driver_sql(
+                    "SELECT encoded FROM backup_key WHERE singleton=1"
+                ).scalar_one()
                 db = engine_for("sqlite:///" + path.as_posix())
                 try:
                     migrate(db)
@@ -214,13 +221,15 @@ def capture(engine, folder, manual=False):
             with tempfile.TemporaryDirectory(dir=folder) as stage:
                 sealed = Path(stage) / name
                 sealed.write_bytes(HEADER + nonce + ciphertext)
-                sealed.with_suffix(".sha256").write_text(digest(sealed), encoding="ascii")
+                sealed.with_suffix(".sha256").write_text(
+                    digest(sealed), encoding="ascii"
+                )
                 check = Path(tmp) / "verified.db"
                 open_backup(sealed, key, check)
                 if digest(check) != digest(path):
                     raise ValueError("Backup verification failed.")
-                os.replace(sealed.with_suffix(".sha256"),target.with_suffix(".sha256"))
-                os.replace(sealed,target)
+                os.replace(sealed.with_suffix(".sha256"), target.with_suffix(".sha256"))
+                os.replace(sealed, target)
         return name
 
 
@@ -303,7 +312,11 @@ if __name__ == "__main__":
     )
     parser.add_argument("name")
     args = parser.parse_args()
-    key = getpass.getpass("Backup key (hidden): ").strip() if args.name.endswith(".eos") else ""
+    key = (
+        getpass.getpass("Backup key (hidden): ").strip()
+        if args.name.endswith(".eos")
+        else ""
+    )
     try:
         output = recover(DIRECTORY, args.name, key)
     except (OSError, ValueError, sqlite3.Error) as exc:
