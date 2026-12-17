@@ -109,7 +109,9 @@ def signed_in(page, url, setup):
     button(page, "Confirm reverse credit").click()
     button(page, "Void return").click()
     page.get_by_label("Correction reason").fill("Entry error")
-    button(page, "Confirm void").click()
+    with page.expect_response("**/api/returns/RT-1001/void") as response:
+        button(page, "Confirm void").click()
+    assert response.value.ok, response.value.status
     expect(page.get_by_text("Voided", exact=True)).to_be_visible()
     button(page, "Production orders").click()
     button(page, "Reverse").click()
@@ -175,6 +177,7 @@ def office(page):
     page.locator("input[type=month]").fill(previous)
     button(page, "Mark attendance").click()
     button(page, "Save attendance").click()
+    expect(page.get_by_text("Present", exact=True)).to_be_visible()
     button(page, "Review payroll").click()
     page.get_by_label("Daily pay").fill("500")
     button(page, "Finalise payroll").click()

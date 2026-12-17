@@ -121,7 +121,7 @@ const contains = (query: string, ...fields: string[]) =>
   fields.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
 function useReport<T>(path: string, data: Workspace) {
-  const [result, set] = useState<T>(),
+  const [report, set] = useState<{ data: Workspace; result: T }>(),
     [error, fail] = useState(""),
     [revision, retry] = useState(0);
   useEffect(() => {
@@ -130,7 +130,7 @@ function useReport<T>(path: string, data: Workspace) {
     set(undefined);
     api<T>(path)
       .then((r) => {
-        if (live) set(r);
+        if (live) set({ data, result: r });
       })
       .catch((e) => {
         if (live) fail(e.message);
@@ -147,7 +147,7 @@ function useReport<T>(path: string, data: Workspace) {
   ) : (
     <p aria-live="polite">Loading records…</p>
   );
-  return { result, pending, refresh: () => retry((v) => v + 1) };
+  return { result: report?.data === data ? report.result : undefined, pending };
 }
 
 function Filter({
@@ -321,11 +321,7 @@ function CostSheet({
 }
 
 export function FinishedGoods({ data, reload }: Props) {
-  const {
-    result: r,
-    pending,
-    refresh,
-  } = useReport<Goods>("finished-goods", data);
+  const { result: r, pending } = useReport<Goods>("finished-goods", data);
   const [selected, choose] = useState<Batch>(),
     [query, setQuery] = useState(""),
     [message, note] = useState(""),
@@ -507,7 +503,6 @@ export function FinishedGoods({ data, reload }: Props) {
             });
             choose(undefined);
             note(selected.id + " · Batch costs saved");
-            refresh();
             await reload();
           }}
         />
@@ -524,7 +519,7 @@ const operations = {
 };
 
 export function Returns({ data, reload }: Props) {
-  const { result: r, pending, refresh } = useReport<Book>("returns", data);
+  const { result: r, pending } = useReport<Book>("returns", data);
   const [action, setAction] = useState<Action>(),
     [index, pick] = useState<number>(),
     [units, setUnits] = useState("1"),
@@ -558,7 +553,6 @@ export function Returns({ data, reload }: Props) {
     close();
     setQuery("");
     note(text);
-    refresh();
     await reload();
   }
   return (
