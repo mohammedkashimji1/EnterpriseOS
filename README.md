@@ -1,16 +1,14 @@
 # EnterpriseOS
 
-A local manufacturing and sales workspace by Mohammed Kashimji. Manage your catalogue, plan builds, cost completed batches and book finished products for customers.
+A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.5.0 · Private local development build**
-
-## Explore the older offline sample
-
-Download the [private project ZIP](https://github.com/mohammedkashimji1/EnterpriseOS/archive/refs/heads/main.zip) while signed in to the owner account and extract it. Double-click **EnterpriseOS-Preview.html** in the extracted folder to explore a self-contained demo in your browser. You can try receiving 50 casters on PO-1041 and check the change in **Build planner**. The preview uses sample data in memory. Reloading restores the examples. It has no sign-in, database connection or external resources.
+**Version 0.6.0 · Private local development build**
 
 ## Start the full app on Windows
 
-The full app runs on the computer where you start it. The local address only works while that computer is awake and its server is running. For a fresh checkout, use Python 3.13 and Node.js 22 with npm and allow internet access to install dependencies on first launch. A new download has its own local data. To continue working with existing records, open the launcher from the original project folder.
+Use the existing project folder to keep working with your data. For a fresh installation, download and extract the [private project ZIP](https://github.com/mohammedkashimji1/EnterpriseOS/archive/refs/heads/main.zip) while signed into GitHub with an authorised account.
+
+The full app runs on the computer where you start it. The local address only works while that computer is awake and its server is running. For a fresh checkout, use Python 3.13 and Node.js 22 with npm and allow internet access to install dependencies on first launch. A new download has its own local data.
 
 Double-click **Start-EnterpriseOS.cmd**. The launcher opens [EnterpriseOS](http://127.0.0.1:8421/) when the server is ready. On a new checkout it installs the dependencies and builds the interface. Keep the terminal open while working. Use Ctrl+C to stop the app.
 
@@ -35,9 +33,48 @@ DSK-1,Oak desk,Finished,pcs,Office,Two drawers,4,,6500,1
 
 ## Book and dispatch
 
-Open **Sales orders → New sales order**, enter a reference and customer, then select one finished SKU and a quantity. Booking holds available stock at the current catalogue price. It does not reduce physical on-hand quantities. Cancelling an open order requires a reason and releases the reservation. Dispatch confirms physical shipment of the whole order and cannot be undone in this version. Production reversals cannot leave booked or dispatched orders short.
+Open **Sales orders → New sales order**, enter a reference and customer, then select one finished SKU and a quantity. Booking holds available stock at the current catalogue price. It does not reduce physical on-hand quantities. Cancelling an uninvoiced open order requires a reason and releases the reservation. Dispatch confirms physical shipment of the whole order and cannot be undone in this version. Production reversals cannot leave booked or dispatched orders short.
 
 **Products** shows current balances. **Finished goods** shows production history and batch costs before dispatch. **Dashboard** shows open and dispatched order values and production costs for the current company, filtered by access. These amounts do not represent payments or profit. Business records stay in the local database. Do not commit company files, setup keys or databases to GitHub.
+
+## Bill an order and track payment
+
+1. In **Contacts**, set up the seller profile. Add customers and suppliers or complete the entries created from earlier orders. A state entry starts with the two-digit code and a space, for example `29 Karnataka`. The app checks GSTIN format and the state prefix. It cannot verify a registration with a government service.
+2. Book a single product in **Sales orders** at its price before GST. Select or type the customer's exact name. Fill in the customer's billing address and state in **Contacts** before issuing the invoice. Include the GSTIN for a registered buyer.
+3. In **GST invoices → New invoice**, choose a booked or dispatched order. Enter the HSN, tax rate, place of supply and verified cost per unit. Check the delivery address and reverse charge setting. The ordinary domestic calculation compares the seller's state code to the place of supply. It splits local tax into CGST and the selected SGST or UTGST, or calculates IGST for a different state. Reverse charge adds no tax to the amount payable to the seller.
+4. Check the amounts before recording. The app numbers invoices by financial year starting in April. Each order allows one invoice. Issuing locks the invoice details and blocks cancellation of the sale. Contact edits leave the issued details intact. Dispatch is a separate stock action.
+5. Open the invoice number to review payments and print or save a PDF. Use **Record payment** for money already received. Enter a unique reference for each full or partial payment. Overpayments are blocked. The app records the payment on the current business date.
+
+Check your tax treatment and document requirements with your accountant before live use. The app does not classify goods, determine the correct rate, validate registration status, generate an IRN, file returns or transfer money. It has no sales credit notes or corrections for issued invoices and posted payments yet.
+
+## Attendance, pay and monthly results
+
+- **Attendance & pay** uses employee accounts in the selected company. Mark each working date. Present and paid leave count as one day, half days count as 0.5 and unmarked or absent days contribute zero. You can change a date before finalising. Review omissions and select a completed month to finalise. Gross pay is daily pay times paid days plus bonus. Enter deductions manually. Finalising locks attendance and pay for that employee and month. Record payment only after paying the employee separately.
+- **Profit & loss** shows the selected month's invoiced revenue before GST, less the unit costs entered when invoicing, operating expenses and gross payroll. Mark payroll already included in product costs to avoid counting those wages twice. Enter other expenses once. Collections use the payment date and appear separately. Unbilled shipments and pending payroll are excluded. This is a management report based on entered values. It does not perform statutory payroll calculations, bank reconciliation or a full ledger close.
+- **Ask EnterpriseOS** matches a question locally to eight supported topics using TF-IDF similarity. Try “Which invoices are unpaid?” or “How many units can we build now?” Answers use records available to the signed-in role. The selected month applies to profit and payroll. The other topics use current data. The assistant has no external model connection and cannot change records.
+
+## Back up and recover
+
+The owner can use **Backups → Back up now** before major changes or at the end of a shift. The full app also checks on startup, hourly while running and at clean shutdown for a daily snapshot after owner registration. An existing daily copy is kept unchanged. Records entered after that copy require a later snapshot. No automatic copies are created while the app is closed.
+
+The active business tables from SQLite or PostgreSQL are saved as a portable SQLite file with a matching SHA-256 checksum in `.runtime/backups`. This includes all companies, business records and account password hashes. Sessions, pending activation codes and obsolete pre-migration tables are excluded. Backups are **unencrypted** and retained until you remove them. Limit access to the project directory, review any cloud sync settings, monitor free space and keep a protected copy of both files off the device. A checksum detects accidental damage. Use only trusted backups.
+
+To check a recovery without replacing live records, select **Recovery steps**, copy the snapshot name and stop the app. Use the matching version. In a fresh PowerShell window in the project directory, run the following commands. Paste the filename alone at the prompt.
+
+```powershell
+$name = Read-Host "Snapshot filename"
+.\.venv\Scripts\python.exe -m backend.recovery $name
+```
+
+After successful verification, copy the new database path printed by the command. Open that separate database for inspection in the same PowerShell window.
+
+```powershell
+$copy = Get-Item -LiteralPath (Read-Host "Full path of the verified recovery copy") -ErrorAction Stop
+$env:ENTERPRISEOS_DB = "sqlite:///" + $copy.FullName.Replace("\", "/")
+.\.venv\Scripts\python.exe local.py serve --port 8422 --open
+```
+
+Sign in using the password in effect at backup time. Check companies, stock, invoices, payments and payroll. Renew pending invitations if you adopt this copy. Stop with Ctrl+C and close this PowerShell window to clear the temporary database setting. The regular launcher continues to use the original database. Recovery does not overwrite the original or import records into PostgreSQL.
 
 ## Access and companies
 
@@ -45,11 +82,11 @@ Choose **Use my assigned role** at sign-in, or select the role assigned by your 
 
 | Role | What the person can do |
 | --- | --- |
-| Owner | Run all workflows, create and rename companies, manage administrators and employees |
-| Administrator | Manage products, sales, dispatch, purchasing, receiving, planning and finance, manage non-admin employees |
-| Accountant | Inspect orders, record and review invoices, post and reverse purchase entries |
+| Owner | Run all workflows, manage companies and staff, and create backups of all companies |
+| Administrator | Manage operations, contacts, billing, payroll, financial reports and non-admin employees |
+| Accountant | Inspect orders, manage contacts, billing, payments and payroll, view profit and loss, post and reverse purchase entries |
 | Warehouse manager | Receive goods, complete reserved jobs, dispatch sales and check quantities without prices |
-| Salesperson | View finished products and sale prices, book orders, view and cancel own open orders |
+| Salesperson | View finished products and sale prices, book orders, view own orders and cancel uninvoiced bookings |
 | Factory manager | Plan, reserve, complete and cancel builds, receive and return materials, dispatch orders, view quantities without prices |
 | Product engineer | Manage bill of materials revisions, plan builds, reserve components and cancel reservations |
 
@@ -87,6 +124,10 @@ Record the actual delivery date on each receipt. The business calendar uses Indi
 
 The prototype requires 20 eligible deliveries, at least three examples of each outcome and three deliveries for the supplier being scored. The model must beat the overall late rate on Brier score across at least five historical checks. These are development thresholds. The sample data is intentionally too small to qualify. A missing score is not a zero risk estimate. All estimates are advisory and never trigger inventory or accounting decisions.
 
+## Explore the older offline sample
+
+Double-click **EnterpriseOS-Preview.html** in the extracted folder to explore a self-contained demo in your browser. You can try receiving 50 casters on PO-1041 and check the change in **Build planner**. The preview uses sample data in memory. Reloading restores the examples. It has no sign-in, database connection or external resources.
+
 ## Project guidelines
 
 Keep this repository private. Only the owner should have collaborator access. Get the owner's explicit approval before sharing source code or deploying a public preview. App employees have no GitHub permissions.
@@ -112,7 +153,7 @@ Next.js exports static files to `web/out`. FastAPI serves the interface and API 
 
 ### Database options
 
-- **Local PostgreSQL 17** is configured on the original Windows x64 machine. For a new checkout, run the command below before first launch to install the local binaries. The launcher creates a cluster under `.runtime` on loopback port 55438 and uses a separate application role. Stop the app before stopping the database with `.venv\Scripts\python.exe local.py stop-db`.
+- **Local PostgreSQL 17** is optional on Windows x64. For a new checkout, run the command below before first launch to install the local binaries. The launcher creates a cluster under `.runtime` on loopback port 55438 and uses a separate application role. Stop the app before stopping the database with `.venv\Scripts\python.exe local.py stop-db`.
 - **SQLite** is the fallback on a new checkout. Run `.venv\Scripts\python.exe local.py serve --open --sqlite` to select it explicitly. Records live in `data/enterpriseos.db`.
 - **External PostgreSQL** uses `ENTERPRISEOS_DB` with a SQLAlchemy postgresql+psycopg URL. Use a dedicated development database with schema creation privileges. Sample data requires an explicit `ENTERPRISEOS_DEMO=1` on this database.
 
@@ -120,7 +161,7 @@ Next.js exports static files to `web/out`. FastAPI serves the interface and API 
 npm.cmd install --prefix .runtime --ignore-scripts --no-fund --no-audit @embedded-postgres/windows-x64@17.12.0-beta.19
 ```
 
-Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward.
+Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses.
 
 ### Checks
 
@@ -130,16 +171,16 @@ Keep local databases, runtime files and credentials out of Git. Switching databa
 npm.cmd --prefix web run check
 ```
 
-Tests cover three-way matching, partial and concurrent deliveries, immutable revisions, migration, owner registration, access control, company isolation, session revocation, offline docs and journal reversals. Local PostgreSQL tests use temporary schemas. Tests use SQLite on a machine without local PostgreSQL unless `ENTERPRISEOS_TEST_POSTGRES` points to a dedicated test database.
+Tests cover three-way matching, partial and concurrent deliveries, immutable revisions, migration, owner registration, access control, company isolation, session revocation, offline docs, journal reversals, tax calculations, competing payments, payroll locks, assistant permissions and snapshot recovery. Local PostgreSQL tests use temporary schemas. Tests use SQLite on a machine without local PostgreSQL unless `ENTERPRISEOS_TEST_POSTGRES` points to a dedicated test database.
 
-The read-only GitHub Actions workflow runs on relevant pushes to develop. It checks SQLite, a temporary PostgreSQL cluster, TypeScript, the production build and Chrome workflows using fictional data. It does not deploy the app.
+The read-only GitHub Actions workflow runs on relevant pushes to `develop`. It checks SQLite, a temporary PostgreSQL cluster, TypeScript, the production build and Chrome workflows using fictional data. It does not deploy the app.
 
 ## Limits and next milestones
 
 This is a private, single-computer prototype. Different employees sign in on the same installation. A separate checkout has a separate database. Back up the original database before an upgrade. Validate against a copy of your records before relying on the system. The older HTML demonstration is independent and resets on refresh.
 
-The app supports whole-unit quantities, single-product sales orders, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch records shipment without sales invoicing, tax, payment collection or cost-of-sales accounting.
+The app supports whole-unit quantities, single-product sales orders, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
-1. Add tested backup and restore, account recovery and audited stock corrections.
-2. Support multiple sales lines, partial dispatch, customer returns, invoices and payment reconciliation.
+1. Add owner account recovery, encrypted backup storage and audited stock corrections.
+2. Support multiple sales lines, partial dispatch, customer returns, credit notes and payment corrections.
 3. Evaluate supplier delay estimates against representative historical orders and review access controls before any network deployment.
