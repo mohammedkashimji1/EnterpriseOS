@@ -18,6 +18,7 @@ import {
   orderKey,
 } from "./data";
 import { Dialog } from "./dialog";
+import { SecretPanel } from "./access";
 
 type Props = {
   data: Workspace;
@@ -1305,7 +1306,7 @@ function Backups({ data, reload }: Props) {
       {feedback}
       <section className="panel padded split">
         <div>
-          <h2>{r.enabled ? "Daily local snapshots" : "Test installation"}</h2>
+          <h2>{r.enabled ? "Encrypted daily snapshots" : "Test installation"}</h2>
           <p>
             {r.enabled
               ? "The app checks hourly while running. All companies are included."
@@ -1335,6 +1336,7 @@ function Backups({ data, reload }: Props) {
           Back up now
         </button>
       </section>
+      {r.enabled && <SecretPanel backup />}
       {r.error && (
         <p role="alert">
           Automatic backup failed. Check disk space and folder permissions.
@@ -1351,7 +1353,7 @@ function Backups({ data, reload }: Props) {
         >
           {r.files.map((x) => (
             <tr key={x.name}>
-              <td>{x.name}</td>
+              <td>{x.name}<small>{x.name.endsWith(".eos") ? "Encrypted" : "Legacy · Unencrypted"}</small></td>
               <td>{num(Math.ceil(x.size / 1024))} KB</td>
               <td>
                 <button onClick={() => choose(x.name)}>Recovery steps</button>
@@ -1370,15 +1372,14 @@ function Backups({ data, reload }: Props) {
           </p>
           <code>.venv\Scripts\python.exe -m backend.recovery {chosen}</code>
           <p>
-            Use the matching application version. Sign in with the password from
-            the backup. Renew pending invitations.
+            {chosen.endsWith(".eos") && "Enter the backup key when prompted. "}
+            The recovered database is unencrypted. Protect the copy and sign in with the password from the backup. Replace invitations and recovery codes.
           </p>
         </section>
       )}
       <small>
         Snapshots and checksums are in .runtime/backups. Keep both files
-        together. They are unencrypted. Keep an additional protected copy off
-        the device.
+        together. Earlier SQLite snapshots stay unencrypted. Keep a protected copy off the device.
       </small>
     </div>
   );

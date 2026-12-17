@@ -24,13 +24,13 @@ goto :dependencies
 :python
 python -m venv .venv || goto :failed
 :dependencies
-if not exist ".venv\ready-v1" (
+if not exist ".venv\ready-v2" (
     echo Installing Python dependencies. The first start needs internet access.
     .venv\Scripts\python.exe -m pip install -r requirements-postgres.txt || goto :failed
-    echo installed>.venv\ready-v1
+    echo installed>.venv\ready-v2
 )
 if not exist "web\out\index.html" goto :build
-if exist "web\out\version-0.6.0.txt" goto :start
+if exist "web\out\version-0.7.0.txt" goto :start
 :build
 node --version >nul 2>&1
 if errorlevel 1 goto :neednode

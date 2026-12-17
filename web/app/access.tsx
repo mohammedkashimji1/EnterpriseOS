@@ -50,6 +50,8 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
   const [session, set] = useState<Session>(),
     [error, fail] = useState(""),
     [activate, toggle] = useState(false),
+    [recover, resetMode] = useState(false),
+    [notice, say] = useState(""),
     [busy, wait] = useState(false),
     [key, setKey] = useState("");
   const refresh = useCallback(async () => {
@@ -106,20 +108,25 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
       </div>
     );
   const setup = session.setup,
-    create = activate || setup;
+    create = activate || setup || recover;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     fail("");
     wait(true);
     const fields = getFields(e.currentTarget);
+    say("");
     if (setup && key) fields.code = key;
     try {
       await api(
-        "auth/" + (setup ? "register" : activate ? "activate" : "login"),
+        "auth/" + (setup ? "register" : recover ? "recover-owner" : activate ? "activate" : "login"),
         fields,
       );
       setKey("");
       toggle(false);
+      if (recover) {
+        resetMode(false);
+        say("Password reset. Sign in and create a new recovery code in Workspace.");
+      }
       await refresh();
     } catch (err) {
       fail(message(err));
@@ -141,20 +148,20 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
           <h1>
             {setup
               ? "Create your workspace"
-              : activate
+              : recover ? "Recover owner access" : activate
                 ? "Activate your account"
                 : "Welcome back"}
           </h1>
           <p>
             {setup
               ? "Set up your owner account. New installations start empty. Existing company records are preserved."
-              : activate
+              : recover ? "Use the single-use recovery code saved in Workspace. This signs out all owner sessions." : activate
                 ? "Use the code from your company administrator."
                 : "Sign in to your company workspace."}
           </p>
           <form
             onSubmit={submit}
-            key={String(activate) + String(setup)}
+            key={String(activate) + String(setup) + String(recover)}
             className="stack"
           >
             {setup && (
@@ -198,7 +205,7 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
             </label>
             {create && !(setup && key) && (
               <label>
-                {setup ? "Owner setup code" : "Activation code"}
+                {setup ? "Owner setup code" : recover ? "Owner recovery code" : "Activation code"}
                 <input
                   name="code"
                   type="password"
@@ -222,27 +229,38 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
               />
               {create && <small>Use at least 12 characters.</small>}
             </label>
+            {notice && <p role="status">{notice}</p>}
             {error && <p role="alert">{error}</p>}
             <button className="primary" disabled={busy}>
               {busy
                 ? "Please wait…"
                 : setup
                   ? "Create owner account"
-                  : activate
+                  : recover ? "Reset owner password" : activate
                     ? "Activate account"
                     : "Sign in"}
               <ArrowRight />
             </button>
           </form>
-          {!setup && (
+          {!setup && !recover && (
             <button
               className="link"
               onClick={() => {
                 toggle(!activate);
+                say("");
                 fail("");
               }}
             >
               {activate ? "Back to sign in" : "I have an activation code"}
+            </button>
+          )}
+          {!setup && !activate && (
+            <button className="link" disabled={busy} onClick={() => {
+              resetMode(!recover);
+              fail("");
+              say("");
+            }}>
+              {recover ? "Back to sign in" : "Recover owner account"}
             </button>
           )}
         </section>
@@ -376,6 +394,7 @@ export function Account({ user }: { user: User }) {
           </button>
         </form>
       </section>
+      {user.role === "owner" && <SecretPanel />}
       {status && <div role="status">{status}</div>}
       {error && <p role="alert">{error}</p>}
     </div>
@@ -615,5 +634,56 @@ export function Team({ user }: { user: User }) {
         </div>
       </section>
     </div>
+  );
+}
+
+export function SecretPanel({ backup = false }: { backup?: boolean }) {
+  const [value, set] = useState("");
+  const [error, fail] = useState("");
+  const [busy, wait] = useState(false);
+  useEffect(() => {
+    if (!value) return;
+    const timer = setTimeout(() => set(""), 60000);
+    return () => clearTimeout(timer);
+  }, [value]);
+  async function reveal(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const form = e.currentTarget;
+    wait(true);
+    fail("");
+    try {
+      const res = await api<{code: string}>(backup ? "auth/backup-key" : "auth/owner-code", getFields(form));
+      set(res.code);
+    } catch (err) {
+      fail(message(err));
+    } finally {
+      form.reset();
+      wait(false);
+    }
+  }
+  return (
+    <section className="panel padded stack protection">
+      <h2><ShieldCheck /> {backup ? "Backup key" : "Owner recovery"}</h2>
+      <p>{backup
+        ? "Save this key in a password manager away from the backups. Without it you cannot open encrypted copies if the original database is lost."
+        : "Create a single-use code in case you forget your password. It expires after 90 days. A new code or password change invalidates the previous code."}</p>
+      {value ? (
+        <>
+          <code>{value}</code>
+          <small>Save it privately. This view closes in 60 seconds.</small>
+          <button onClick={() => set("")}>{backup ? "Hide backup key" : "Hide recovery code"}</button>
+        </>
+      ) : (
+        <form className="stack" onSubmit={reveal}>
+          <label>
+            {backup ? "Confirm password for backup key" : "Confirm password for recovery"}
+            <input name="password" {...pass} autoComplete="current-password" />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button disabled={busy}>{busy ? "Checking…" : backup ? "Show backup key" : "Generate recovery code"}</button>
+        </form>
+      )}
+    </section>
   );
 }

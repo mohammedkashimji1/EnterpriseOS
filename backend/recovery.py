@@ -2,10 +2,12 @@
 
 import argparse
 import asyncio
+import getpass
 import hashlib
 import logging
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import tempfile
@@ -15,8 +17,10 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Request
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import access
@@ -50,8 +54,36 @@ ORDER = (
     ]
 )
 PATTERN = re.compile(
-    r"^(daily|manual)-\d{8}-\d{6}-(?:[a-f0-9]{12}-)?[a-f0-9]{8}\.sqlite$"
+    r"^(daily|manual)-\d{8}-\d{6}-(?:[a-f0-9]{12}-)?[a-f0-9]{8}\.(?:sqlite|eos)$"
 )
+
+
+HEADER = b"EnterpriseOS-backup-v1\0"
+
+
+def initialize_key(c):
+    c.execute(text("""INSERT INTO backup_key(singleton,encoded) VALUES(1,:code)
+                 ON CONFLICT(singleton) DO NOTHING"""), {"code": secrets.token_hex(32)})
+
+
+def open_backup(path, key, output):
+    expected = path.with_suffix(".sha256").read_text(encoding="ascii").strip()
+    if digest(path) != expected:
+        raise ValueError("Backup checksum mismatch.")
+    if path.suffix == ".sqlite":
+        shutil.copyfile(path, output)
+    else:
+        data = path.read_bytes()
+        if not data.startswith(HEADER) or len(data) < len(HEADER) + 28:
+            raise ValueError("Invalid backup format.")
+        try:
+            cipher = AESGCM(bytes.fromhex(key))
+            payload = data[len(HEADER):]
+            plain = cipher.decrypt(payload[:12],payload[12:], HEADER + path.name.encode("ascii"))
+        except (InvalidTag, ValueError) as exc:
+            raise ValueError("Wrong backup key or damaged snapshot.") from exc
+        output.write_bytes(plain)
+    inspect_copy(output, legacy=path.suffix == ".sqlite")
 
 
 def database_tag(engine):
@@ -75,18 +107,14 @@ def digest(path):
     return checksum.hexdigest()
 
 
-def verify(path):
-    expected = path.with_suffix(".sha256").read_text(encoding="ascii").strip()
-    if digest(path) != expected:
-        raise ValueError("Backup checksum mismatch.")
+def inspect_copy(path, legacy=False):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as c:
         if c.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise ValueError("Damaged database.")
         if c.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Inconsistent references.")
-        if c.execute("SELECT MAX(version) FROM migrations").fetchone()[0] != len(
-            MIGRATIONS
-        ):
+        version = c.execute("SELECT MAX(version) FROM migrations").fetchone()[0]
+        if version != (6 if legacy else len(MIGRATIONS)):
             raise ValueError("Use the matching EnterpriseOS version to restore.")
         if not c.execute(
             "SELECT 1 FROM membership WHERE role='owner' AND active=1"
@@ -95,10 +123,12 @@ def verify(path):
 
 
 def snapshots(folder, tag=None):
+    if not folder.is_dir():
+        return []
     return sorted(
         (
             p
-            for p in folder.glob("*.sqlite")
+            for p in folder.iterdir()
             if PATTERN.fullmatch(p.name)
             and (tag is None or f"-{tag}-" in p.name)
             and p.with_suffix(".sha256").is_file()
@@ -115,7 +145,7 @@ def capture(engine, folder, manual=False):
         stamp = datetime.now(IST)
         tag = database_tag(engine)
         if not manual and any(
-            p.name.startswith(stamp.strftime("daily-%Y%m%d-"))
+            p.suffix == ".eos" and p.name.startswith(stamp.strftime("daily-%Y%m%d-"))
             for p in snapshots(folder, tag)
         ):
             return None
@@ -125,16 +155,17 @@ def capture(engine, folder, manual=False):
             + tag
             + "-"
             + uuid4().hex[:8]
-            + ".sqlite"
+            + ".eos"
         )
         target = folder / name
-        with tempfile.TemporaryDirectory(dir=folder) as tmp:
-            path = Path(tmp) / name
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.db"
             with transaction(engine) as source:
                 if not source.exec_driver_sql(
                     "SELECT 1 FROM membership WHERE role='owner' AND active=1"
                 ).first():
                     return None
+                key = source.exec_driver_sql("SELECT encoded FROM backup_key WHERE singleton=1").scalar_one()
                 db = engine_for("sqlite:///" + path.as_posix())
                 try:
                     migrate(db)
@@ -171,25 +202,37 @@ def capture(engine, folder, manual=False):
                                 )
                 finally:
                     db.dispose()
-            path.with_suffix(".sha256").write_text(digest(path), encoding="ascii")
-            verify(path)
-            os.replace(path.with_suffix(".sha256"), target.with_suffix(".sha256"))
-            os.replace(path, target)
+            # Plaintext staging lives outside the synced backup folder.
+            nonce = secrets.token_bytes(12)
+            ciphertext = AESGCM(bytes.fromhex(key)).encrypt(
+                nonce, path.read_bytes(), HEADER + name.encode("ascii")
+            )
+            with tempfile.TemporaryDirectory(dir=folder) as stage:
+                sealed = Path(stage) / name
+                sealed.write_bytes(HEADER + nonce + ciphertext)
+                sealed.with_suffix(".sha256").write_text(digest(sealed), encoding="ascii")
+                check = Path(tmp) / "verified.db"
+                open_backup(sealed, key, check)
+                if digest(check) != digest(path):
+                    raise ValueError("Backup verification failed.")
+                os.replace(sealed.with_suffix(".sha256"),target.with_suffix(".sha256"))
+                os.replace(sealed,target)
         return name
 
 
-def recover(folder, name):
+def recover(folder, name, key=""):
     if not PATTERN.fullmatch(name):
         raise ValueError("Select a snapshot name from the Backups page.")
     source = folder / name
-    with GUARD:
-        verify(source)
+    with GUARD, tempfile.TemporaryDirectory() as tmp:
+        verified = Path(tmp) / "verified.db"
+        open_backup(source, key, verified)
         new = folder.parent / "recovered"
         new.mkdir(parents=True, exist_ok=True)
         destination = new / (source.stem + "-" + uuid4().hex[:8] + ".db")
-        with source.open("rb") as src, destination.open("xb") as dest:
+        with verified.open("rb") as src, destination.open("xb") as dest:
             shutil.copyfileobj(src, dest)
-        if digest(destination) != digest(source):
+        if digest(destination) != digest(verified):
             raise ValueError("Recovery copy verification failed.")
         return destination
 
@@ -256,5 +299,9 @@ if __name__ == "__main__":
     )
     parser.add_argument("name")
     args = parser.parse_args()
-    output = recover(DIRECTORY, args.name)
+    key = getpass.getpass("Backup key (hidden): ").strip() if args.name.endswith(".eos") else ""
+    try:
+        output = recover(DIRECTORY, args.name, key)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        parser.exit(1, f"Recovery failed. {exc}\n")
     print("Verified recovery copy created at", output)

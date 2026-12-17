@@ -11,6 +11,7 @@ from .schema import (
     OFFICE,
     POSTGRES_ROLES,
     PRODUCTION,
+    PROTECTION,
     SQLITE_ROLES,
     VALUATION,
 )
@@ -63,6 +64,7 @@ MIGRATIONS = [
     VALUATION,
     CATALOG,
     OFFICE,
+    PROTECTION,
 ]
 
 

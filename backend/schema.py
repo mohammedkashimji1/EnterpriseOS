@@ -219,3 +219,14 @@ OFFICE = [
         note TEXT NOT NULL, amount BIGINT NOT NULL CHECK(amount>0), creator TEXT NOT NULL,
         PRIMARY KEY(org,id), FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
 ]
+
+
+# Migration 7. These two tables belong only to the live installation.
+# Recovery copies start with no working reset token and a fresh backup key.
+PROTECTION = [
+    """CREATE TABLE owner_recovery (
+        login TEXT PRIMARY KEY REFERENCES users(login),
+        code_hash TEXT NOT NULL, expires BIGINT NOT NULL)""",
+    """CREATE TABLE backup_key (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), encoded TEXT NOT NULL)""",
+]

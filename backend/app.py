@@ -50,6 +50,7 @@ def make_app(url=None, demo=False, setup_key=None):
         try:
             migrate(engine)
             with transaction(engine, write=True) as c:
+                recovery.initialize_key(c)
                 api.state.local_key = setup_key is None
                 api.state.setup = access.initialize(c, setup_key)
                 if demo:

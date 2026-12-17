@@ -204,6 +204,8 @@ class OfficeTests(ApiCase):
             ]:
                 self.assertEqual(c.get("/api/" + path).status_code, 403)
             self.assertEqual(c.post("/api/contacts", json=BUYER).status_code, 403)
+            for action in ("owner-code", "backup-key"):
+                self.assertEqual(c.post("/api/auth/"+action,json={"password":"test-unique-2026"}).status_code, 403)
             self.assertNotIn("gstin", c.get("/api/workspace").text)
             answer = c.post(
                 "/api/advisor",
@@ -224,7 +226,8 @@ class OfficeTests(ApiCase):
                 asyncio.run(run_session())
             files = recovery.snapshots(folder)
             self.assertEqual(len(files), 1)
-            recovery.verify(files[0])
+            key = self.post("/api/auth/backup-key", {"password": OWNER["password"]}, 200)["code"]
+            recovery.recover(folder, files[0].name, key)
 
     def test_database_snapshot_and_verified_recovery(self):
         self.setup_sale()
@@ -237,7 +240,13 @@ class OfficeTests(ApiCase):
             self.assertIsNone(recovery.capture(self.api.app.state.db, folder))
             backup = self.post("/api/backups", {})["name"]
             self.assertEqual(len(self.api.get("/api/backups").json()["files"]), 2)
-            copy = recovery.recover(folder, backup)
+            self.assertTrue(backup.endswith(".eos"))
+            self.assertFalse((folder/backup).read_bytes().startswith(b"SQLite"))
+            self.assertFalse(list(folder.glob("*.sqlite")))
+            with self.assertRaises(ValueError):
+                recovery.recover(folder, backup, "00"*32)
+            key = self.post("/api/auth/backup-key", {"password": OWNER["password"]}, 200)["code"]
+            copy = recovery.recover(folder, backup, key)
             with TestClient(
                 make_app("sqlite:///" + copy.as_posix(), setup_key=KEY)
             ) as other:
@@ -252,6 +261,9 @@ class OfficeTests(ApiCase):
                 self.assertEqual(len(self.api.get("/api/backups").json()["files"]), 2)
             (folder / name).write_bytes(b"damaged test backup")
             with self.assertRaises(ValueError):
-                recovery.recover(folder, name)
+                recovery.recover(folder, name, key)
+            (folder/name).with_suffix(".sha256").write_text(recovery.digest(folder/name),encoding="ascii")
+            with self.assertRaises(ValueError):
+                recovery.recover(folder, name, key)
             with self.assertRaises(ValueError):
                 recovery.recover(folder, "../unsafe.sqlite")
