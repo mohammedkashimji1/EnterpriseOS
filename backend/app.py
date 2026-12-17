@@ -14,6 +14,7 @@ from . import (
     access,
     advisor,
     catalog,
+    counts,
     ledger,
     office,
     production,
@@ -156,6 +157,7 @@ def make_app(url=None, demo=False, setup_key=None):
 
     access.install(api)
     catalog.install(api)
+    counts.install(api)
     office.install(api)
     recovery.install(api)
     advisor.install(api)
@@ -229,6 +231,7 @@ def make_app(url=None, demo=False, setup_key=None):
     @api.post("/api/orders/{oid}/receipts", status_code=201)
     def receive(oid: str, receipt: Receipt, request: Request):
         with access.authorized(request, "receive", True) as (s, u):
+            production.lock(s)
             service.add_document(s, oid, receipt)
             access.event(s, u, "Delivery received", oid + " / " + receipt.id)
             return assigned(service.orders(s, oid)[0], u)

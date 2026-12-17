@@ -986,6 +986,7 @@ function Dashboard({ user }: { user: User }) {
                           "Consumed",
                           "Returned",
                           "Incoming",
+                          "Corrections",
                           ...(finance ? ["Stock value"] : []),
                         ].map((t) => (
                           <th key={t}>{t}</th>
@@ -1005,6 +1006,7 @@ function Dashboard({ user }: { user: User }) {
                           <td>{num(s.consumed)}</td>
                           <td>{num(s.returned)}</td>
                           <td>{num(s.inbound)}</td>
+                          <td>{num(s.adjustment)}</td>
                           {finance && <td>{money(s.value)}</td>}
                         </tr>
                       ))}

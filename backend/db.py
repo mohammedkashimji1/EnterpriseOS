@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, event, text
 from .schema import (
     ACCESS,
     CATALOG,
+    COUNTS,
     OFFICE,
     POSTGRES_ROLES,
     PRODUCTION,
@@ -65,6 +66,7 @@ MIGRATIONS = [
     CATALOG,
     OFFICE,
     PROTECTION,
+    COUNTS,
 ]
 
 

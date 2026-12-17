@@ -79,6 +79,7 @@ export type SupplyReport = {
   }[];
 };
 export type Stock = {
+  adjustment: number;
   reserved: number;
   consumed: number;
   returned: number;
@@ -110,6 +111,7 @@ export function scope(user: User | null) {
   tenant = user ? user.login + ":" + user.org : "";
 }
 export type Product = {
+  adjustment: number;
   sku: string;
   name: string;
   kind: "Component" | "Finished";

@@ -230,3 +230,46 @@ PROTECTION = [
     """CREATE TABLE backup_key (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), encoded TEXT NOT NULL)""",
 ]
+
+# Migration 8. Physical counts preserve posted orders, receipts and opening balances.
+COUNTS = [
+    """CREATE TABLE org_counts(
+        org TEXT NOT NULL, id TEXT NOT NULL, sku TEXT NOT NULL,
+        previous_qty BIGINT NOT NULL, counted BIGINT NOT NULL CHECK(counted>=0),
+        delta BIGINT NOT NULL CHECK(delta<>0 AND delta=counted-previous_qty),
+        unit_cost BIGINT NOT NULL CHECK(unit_cost>=0), value_change BIGINT NOT NULL,
+        reason TEXT NOT NULL, creator TEXT NOT NULL, stamp TEXT NOT NULL,
+        PRIMARY KEY(org,id), UNIQUE(org,id,sku),
+        FOREIGN KEY(org,sku) REFERENCES org_catalog(org,sku),
+        FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    "CREATE INDEX counts_by_product ON org_counts(org,sku,stamp)",
+    """CREATE TABLE org_count_losses(
+        org TEXT NOT NULL, adjustment TEXT NOT NULL, sku TEXT NOT NULL,
+        origin TEXT NOT NULL CHECK(origin IN ('Opening','Receipt','Count')),
+        lot TEXT NOT NULL, units BIGINT NOT NULL CHECK(units>0), price BIGINT NOT NULL,
+        PRIMARY KEY(org,adjustment,origin,lot),
+        FOREIGN KEY(org,adjustment,sku) REFERENCES org_counts(org,id,sku))""",
+    "CREATE INDEX losses_by_lot ON org_count_losses(org,sku,origin,lot)",
+    """CREATE TABLE org_found_issues(
+        org TEXT NOT NULL, job TEXT NOT NULL, sku TEXT NOT NULL, adjustment TEXT NOT NULL,
+        units BIGINT NOT NULL CHECK(units>0), PRIMARY KEY(org,job,sku,adjustment),
+        FOREIGN KEY(org,job,sku) REFERENCES org_requirements(org,job,sku),
+        FOREIGN KEY(org,adjustment,sku) REFERENCES org_counts(org,id,sku))""",
+    """CREATE VIEW stock_lots AS
+      SELECT s.org,s.sku,s.origin,s.lot,s.price,s.recorded,s.order_id,
+        s.balance-COALESCE((SELECT SUM(l.units) FROM org_count_losses l WHERE
+          l.org=s.org AND l.sku=s.sku AND l.origin=s.origin AND l.lot=s.lot),0) AS remaining
+      FROM (
+        SELECT org,sku,'Opening' AS origin,'' AS lot,price,'' AS recorded,'' AS order_id,
+               remaining AS balance FROM opening_lots
+        UNION ALL
+        SELECT r.org,r.sku,'Receipt',r.receipt_id,r.price,a.created_at,r.order_id,r.remaining
+          FROM lot_balances r JOIN org_receipts a ON a.org=r.org AND a.id=r.receipt_id
+        UNION ALL
+        SELECT c.org,c.sku,'Count',c.id,c.unit_cost,c.stamp,'',
+          c.delta-COALESCE((SELECT SUM(i.units) FROM org_found_issues i
+          JOIN org_builds b ON b.org=i.org AND b.id=i.job
+          WHERE i.org=c.org AND i.adjustment=c.id AND b.state='Completed'),0)
+          FROM org_counts c WHERE c.delta>0 AND c.unit_cost>0
+      ) s""",
+]

@@ -147,6 +147,7 @@ class Reconciliation(Model):
     components: int
     materials: int
     conversion: int
+    adjustments: int
     physical_gap: int
     expected: int
     posted: int

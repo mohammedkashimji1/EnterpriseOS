@@ -296,16 +296,14 @@ def workspace(c):
             item["inbound"] += line["units"] - line["received"]
             item["returned"] += line["returned"]
             item["value"] += (line["received"] - line["returned"]) * line["price"]
-    for part in rows(c, """SELECT p.sku,p.name,c.opening,c.opening_cost,
-         COALESCE(l.remaining,0) AS remaining FROM org_products p
+    for part in rows(c, """SELECT p.sku,p.name,c.opening,c.opening_cost FROM org_products p
          JOIN org_catalog c ON c.org=p.org AND c.sku=p.sku
-         LEFT JOIN opening_lots l ON l.org=p.org AND l.sku=p.sku
          WHERE p.org=:org ORDER BY p.sku"""):
         sku = part["sku"]
         item = stock.setdefault(sku, dict(sku=sku, name=part["name"], received=0,
             returned=0, inbound=0, value=0, price=part["opening_cost"]))
         item["opening"] = part["opening"]
-        item["value"] += int(part["remaining"]) * part["opening_cost"]
+        item.update(value=0, adjustment=0)
     for item in stock.values():
         item.update(reserved=0, consumed=0)
     for line in rows(
@@ -316,17 +314,13 @@ def workspace(c):
     ):
         key = "reserved" if line["state"] == "Reserved" else "consumed"
         stock[line["sku"]][key] = int(line["qty"])
-    for line in rows(
-        c,
-        """SELECT i.sku,i.units,l.price FROM org_issues i
-        JOIN org_builds b ON b.org=i.org AND b.id=i.job
-        JOIN org_receipts r ON r.org=i.org AND r.id=i.receipt_id
-        JOIN org_order_lines l ON l.org=i.org AND l.order_id=r.order_id AND l.sku=i.sku
-        WHERE i.org=:org AND b.state='Completed'""",
-    ):
-        stock[line["sku"]]["value"] -= line["units"] * line["price"]
+    for lot in rows(c, "SELECT sku,remaining,price FROM stock_lots WHERE org=:org"):
+        stock[lot["sku"]]["value"] += int(lot["remaining"]) * lot["price"]
+    for line in rows(c, "SELECT sku,SUM(delta) AS net FROM org_counts WHERE org=:org GROUP BY sku"):
+        if line["sku"] in stock:
+            stock[line["sku"]]["adjustment"] = int(line["net"])
     for item in stock.values():
-        item["on_hand"] = item["opening"] + item["received"] - item["consumed"] - item["returned"]
+        item["on_hand"] = item["opening"] + item["adjustment"] + item["received"] - item["consumed"] - item["returned"]
         item["available"] = item["on_hand"] - item["reserved"]
     designs = {}
     for part in rows(

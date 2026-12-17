@@ -86,6 +86,7 @@ type Comparison = {
   posted: number;
   gap: number;
   unmatched: number;
+  adjustments: number;
   physical_gap: number;
   absolute_gap: number;
   pending_credit: number;
@@ -889,6 +890,7 @@ export function Reconciliation({
       contains(query, l.id, l.invoice || "", l.supplier),
   );
   const values: [string, number][] = [
+    ["Stock corrections", r.adjustments],
     ["Parts on hand", r.components],
     ["Materials used in production", r.materials],
     ["Unexplained difference", r.physical_gap],
@@ -931,7 +933,7 @@ export function Reconciliation({
           ))}
         </div>
         <small>
-          Opening components of {money(r.opening)} are added to net receipts. Labour and overhead of {money(r.conversion)} are excluded from this
+          Opening components of {money(r.opening)} and signed stock corrections are added to net receipts. Labour and overhead of {money(r.conversion)} are excluded from this
           comparison.
         </small>
       </section>

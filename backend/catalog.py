@@ -50,6 +50,7 @@ class Sale(Priced):
 # One finished SKU pools all revisions of the exact design model.
 FINISHED = """SELECT c.sku,c.name,c.unit,c.price,c.minimum,c.category,c.description,c.version,
     c.opening,c.kind,
+    COALESCE((SELECT SUM(d.delta) FROM org_counts d WHERE d.org=c.org AND d.sku=c.sku),0) AS adjustment,
     COALESCE((SELECT SUM(b.quantity) FROM org_builds b WHERE b.org=c.org
         AND b.model=c.name AND b.state='Completed'),0) AS built,
     COALESCE((SELECT SUM(a.units) FROM org_sales a WHERE a.org=c.org
@@ -62,9 +63,9 @@ FINISHED = """SELECT c.sku,c.name,c.unit,c.price,c.minimum,c.category,c.descript
 def finished(s, sku=None):
     items = rows(s, FINISHED + (" AND c.sku=:sku" if sku else "") + " ORDER BY c.name", sku=sku)
     for item in items:
-        for key in ("built", "booked", "dispatched"):
+        for key in ("built", "booked", "dispatched", "adjustment"):
             item[key] = int(item[key])
-        item["on_hand"] = item["opening"] + item["built"] - item["dispatched"]
+        item["on_hand"] = item["opening"] + item["built"] + item["adjustment"] - item["dispatched"]
         item["available"] = item["on_hand"] - item["booked"]
     return items
 
@@ -82,7 +83,7 @@ def enrich(s, u, data):
             if "finance" not in rights:
                 item.pop("opening_cost")
             balance = inventory[item["sku"]]
-            item.update(available=balance["available"], on_hand=balance["on_hand"], booked=balance["reserved"])
+            item.update(adjustment=balance["adjustment"],available=balance["available"], on_hand=balance["on_hand"], booked=balance["reserved"])
             items.append(item)
     data["products"] = items
     data["sales"] = []

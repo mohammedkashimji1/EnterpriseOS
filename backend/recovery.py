@@ -51,6 +51,9 @@ ORDER = (
         "org_attendance",
         "org_payroll",
         "org_expenses",
+        "org_counts",
+        "org_count_losses",
+        "org_found_issues",
     ]
 )
 PATTERN = re.compile(

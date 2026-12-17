@@ -36,6 +36,9 @@ def jobs(s):
     for row in rows(s, "SELECT job,sku,units FROM org_opening_issues WHERE org=:org"):
         parts[row["job"], row["sku"]]["lots"].append(
             {"id": "Opening balance", "units": row["units"]})
+    for row in rows(s, "SELECT job,sku,units,adjustment FROM org_found_issues WHERE org=:org"):
+        parts[row["job"], row["sku"]]["lots"].append(
+            {"id": "Count " + row["adjustment"], "units": row["units"]})
     return list(index.values())
 
 
@@ -71,47 +74,35 @@ def reserve(s, u, build):
     return {"id": build.id, "state": "Reserved"}
 
 
+def allocate(s, sku, units):
+    """Use opening quantities first, then positive lots in recording order."""
+    for lot in rows(s, """SELECT origin,lot,remaining,price FROM stock_lots
+               WHERE org=:org AND sku=:sku AND remaining>0
+               ORDER BY recorded,origin,lot""",sku=sku):
+        take = min(units, int(lot["remaining"]))
+        yield lot["origin"], lot["lot"], take, lot["price"]
+        units -= take
+        if not units:
+            return
+    raise Conflict("Stock changed. Refresh and check available quantities.")
+
+
 def issue(s, job):
-    # Issue in receipt recording order, even when actual delivery is backdated.
-    lots = rows(
-        s,
-        """SELECT r.sku,r.receipt_id,r.remaining AS left_qty FROM lot_balances r
-       JOIN org_receipts a ON a.org=r.org AND a.id=r.receipt_id
-       JOIN org_requirements q ON q.org=r.org AND q.job=:job AND q.sku=r.sku
-       WHERE r.org=:org ORDER BY a.created_at,a.id""",
-        job=job,
-    )
-    remaining = {
-        p["sku"]: p["units"]
-        for p in rows(
-            s,
-            "SELECT sku,units FROM org_requirements WHERE org=:org AND job=:job",
-            job=job,
-        )
-    }
-    # Opening balances predate receipts and must never create supplier liabilities.
-    for lot in rows(s, "SELECT sku,remaining FROM opening_lots WHERE org=:org"):
-        sku = lot["sku"]
-        take = min(remaining.get(sku, 0), int(lot["remaining"]))
-        if take > 0:
-            run(s, "INSERT INTO org_opening_issues VALUES(:org,:job,:sku,:units)",
-                sku=sku, job=job, units=take)
-            remaining[sku] -= take
-    for lot in lots:
-        sku = lot["sku"]
-        take = min(remaining[sku], int(lot["left_qty"]))
-        if take > 0:
-            run(
-                s,
-                "INSERT INTO org_issues VALUES (:org,:job,:sku,:receipt,:units)",
-                job=job,
-                sku=sku,
-                receipt=lot["receipt_id"],
-                units=take,
-            )
-            remaining[sku] -= take
-    if not remaining or any(remaining.values()):
-        raise Conflict("Stock changed. Refresh before completing this order.")
+    requirements = rows(s, "SELECT sku,units FROM org_requirements WHERE org=:org AND job=:job",job=job)
+    if not requirements:
+        raise Conflict("No materials to issue.")
+    for part in requirements:
+        sku = part["sku"]
+        for origin, lot, units, _ in allocate(s,sku,part["units"]):
+            if origin == "Opening":
+                run(s, "INSERT INTO org_opening_issues VALUES(:org,:job,:sku,:units)",
+                    sku=sku, job=job, units=units)
+            elif origin == "Count":
+                run(s, "INSERT INTO org_found_issues VALUES(:org,:job,:sku,:lot,:units)",
+                    sku=sku, job=job, lot=lot, units=units)
+            else:
+                run(s, "INSERT INTO org_issues VALUES(:org,:job,:sku,:lot,:units)",
+                    sku=sku, job=job, lot=lot, units=units)
 
 
 def transition(s, u, job, state, reason=""):
@@ -129,12 +120,13 @@ def transition(s, u, job, state, reason=""):
     if state == "Reversed" and run(s, """SELECT 1 FROM org_catalog c JOIN org_builds b
             ON b.org=c.org AND b.model=c.name
             WHERE b.org=:org AND b.id=:job AND c.kind='Finished'
-            AND c.opening + COALESCE((SELECT SUM(x.quantity) FROM org_builds x
+            AND c.opening + COALESCE((SELECT SUM(d.delta) FROM org_counts d
+                WHERE d.org=c.org AND d.sku=c.sku),0) + COALESCE((SELECT SUM(x.quantity) FROM org_builds x
                 WHERE x.org=c.org AND x.model=c.name AND x.state='Completed' AND x.id<>:job),0)
             < COALESCE((SELECT SUM(a.units) FROM org_sales a
                 WHERE a.org=c.org AND a.sku=c.sku AND a.state<>'Cancelled'),0)""",
             job=job).first():
-        raise Conflict("Reversal would leave too few units for booked or dispatched sales.")
+        raise Conflict("Reversal would leave insufficient stock after adjustments or sales.")
     run(
         s,
         """UPDATE org_builds SET state=:state,updated_at=:stamp,updated_by=:login,reason=:reason

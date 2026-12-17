@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Check,
   Plus,
@@ -390,6 +390,87 @@ function ImportFields() {
   );
 }
 
+type CountEntry = {
+  id: string;
+  previous_qty: number;
+  counted: number;
+  creator: string;
+  stamp: string;
+  reason: string;
+  value_change: number;
+  lots: {origin: string; lot: string; units: number; price: number}[];
+};
+function CountFields({item}: {item: Product}) {
+  const [qty, set] = useState(String(item.on_hand));
+  const [history, saved] = useState<CountEntry[]>();
+  const [problem, fail] = useState(false);
+  const change = Number(qty) - item.on_hand;
+  useEffect(() => {
+    let active = true;
+    api<CountEntry[]>("counts?sku=" + encodeURIComponent(item.sku))
+      .then(list => {if (active) saved(list);})
+      .catch(() => {if (active) fail(true);});
+    return () => {active=false;};
+  }, [item.sku]);
+  return <>
+    <div>
+      <h2>{item.name}</h2>
+      <p>{num(item.on_hand)} {item.unit} on hand · {num(item.booked)} reserved</p>
+    </div>
+    <div className="fields">
+      <label>
+        Count reference
+        <input name="id" placeholder="SC-001" {...code} />
+      </label>
+      <label>
+        Physical quantity
+        <input name="counted" {...numberField} min={Math.max(item.booked,item.on_hand-1000000)}
+          max={item.on_hand+1000000} value={qty} onChange={e=>set(e.target.value)} />
+      </label>
+    </div>
+    {item.kind==="Component" && change>0 &&
+      <label>Cost per additional unit (₹)
+        <input name="unit_cost" type="number" min="0.01" max="1000000" step="0.01" required />
+      </label>}
+    <label>
+      Reason for correction
+      <input name="reason" placeholder="Explain the difference" maxLength={80} required />
+    </label>
+    <div className="ledger" aria-live="polite">
+      <div>Change in stock <b>{change>0?"+":""}{num(change)} {item.unit}</b></div>
+      <div>Available after count <b>{num(Number(qty)-item.booked)} {item.unit}</b></div>
+    </div>
+    {Number(qty)<item.booked ? <p role="alert">Resolve reservations before entering a lower quantity.</p>
+      : <small>Include reserved units in the count. Corrections stay in history and do not create invoices.{item.kind==="Component" && change<0 ? " Removed units use the oldest available lots first." : ""}</small>}
+    <footer><button className="primary" disabled={!qty || !change || Number(qty)<item.booked}>Save correction</button></footer>
+    <section className="count-log">
+      <h2>Count history</h2>
+      {problem ? <p role="alert">Unable to load count history. Reopen this form to retry.</p>
+        : !history ? <small>Loading history…</small>
+        : !history.length ? <small>No corrections recorded.</small> : history.map(row=>
+          <div key={row.id}>
+            <strong>{row.id} · {num(row.previous_qty)} → {num(row.counted)} {item.unit}</strong>
+            <p>{row.reason}</p>
+            <small>@{row.creator} · {day(row.stamp)}{item.kind==="Component" && " · " + money(row.value_change)}</small>
+            {row.lots.map(l=><small key={l.origin+l.lot}>{l.origin} {l.lot} · {num(l.units)} × {money(l.price)}</small>)}
+          </div>)}
+    </section>
+  </>;
+}
+
+function countEditor(item:Product):Editor {
+  return {
+    title:"Physical count · " + item.sku,
+    message:"Stock corrected · " + item.sku,
+    path:"counts",
+    body:<CountFields item={item}/>,
+    payload:f=>({
+      sku:item.sku, previous:item.on_hand, id:orderKey(str(f,"id")),
+      counted:Number(str(f,"counted")),reason:str(f,"reason"),unit_cost:paise(f,"unit_cost")
+    })
+  };
+}
+
 export function Products({ data, reload }: Props) {
   const { open, dialog, notice } = useEditor(reload);
   const [q, set] = useState(""),
@@ -477,6 +558,7 @@ export function Products({ data, reload }: Props) {
                           Opening {num(p.opening)} {p.unit}
                           {p.opening_cost ? " at " + money(p.opening_cost) : ""}
                         </small>
+                        {!!p.adjustment && <small>Net corrections {num(p.adjustment)} {p.unit}</small>}
                         {p.kind === "Finished" && (
                           <small>
                             Built {num(p.built ?? 0)} · Dispatched{" "}
@@ -501,9 +583,10 @@ export function Products({ data, reload }: Props) {
                     {prices && <td>{p.price ? money(p.price) : "—"}</td>}
                     {edit && (
                       <td>
-                        <button onClick={() => open(productEditor(data, p))}>
-                          Edit
-                        </button>
+                        <div className="actions">
+                          <button onClick={() => open(productEditor(data, p))}>Edit</button>
+                          <button onClick={() => open(countEditor(p))}>Count stock</button>
+                        </div>
                       </td>
                     )}
                   </tr>
