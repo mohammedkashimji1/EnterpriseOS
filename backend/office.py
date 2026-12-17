@@ -8,7 +8,7 @@ from fastapi import Request
 from pydantic import Field, StringConstraints, model_validator
 
 from . import access
-from .contracts import Code, Model, Name
+from .contracts import Code, Model, Name, Reversal
 from .production import lock
 from .service import Conflict, Missing, business_day, rows, run
 
@@ -86,6 +86,7 @@ class Wages(Model):
     daily: int = Field(gt=0, le=100_000_000, strict=True)
     bonus: Money = 0
     deductions: Money = 0
+    deduction_rate: int = Field(default=0, strict=True, ge=0, le=10000, description="Basis points applied to gross pay")
     in_cost: bool = Field(default=False, strict=True)
     expected_half_days: int = Field(ge=0, le=62, strict=True)
 
@@ -169,12 +170,15 @@ def bills(s):
         b.update(details=json.loads(b["details"]), payments=[], balance=b["total"])
     for payment in rows(
         s,
-        """SELECT id,bill,amount,method,dated,creator FROM org_payments
-                         WHERE org=:org ORDER BY dated DESC,id""",
+        """SELECT p.id,p.bill,p.amount,p.method,p.dated,p.creator,
+                  r.dated AS reversed_on,r.reason AS reversal_reason,r.creator AS reversed_by
+                FROM org_payments p LEFT JOIN org_payment_reversals r
+                ON p.org=r.org AND p.id=r.payment WHERE p.org=:org ORDER BY p.dated DESC,p.id""",
     ):
         b = index[payment["bill"]]
         b["payments"].append(payment)
-        b["balance"] -= payment["amount"]
+        if not payment["reversed_on"]:
+            b["balance"] -= payment["amount"]
     return data
 
 
@@ -286,7 +290,8 @@ def payment(s, u, doc):
     remaining = run(
         s,
         """SELECT b.total-COALESCE((SELECT SUM(p.amount) FROM org_payments p
-        WHERE p.org=b.org AND p.bill=b.id),0) FROM org_bills b WHERE b.org=:org AND b.id=:bill""",
+        WHERE p.org=b.org AND p.bill=b.id AND NOT EXISTS (SELECT 1 FROM org_payment_reversals r
+         WHERE r.org=p.org AND r.payment=p.id)),0) FROM org_bills b WHERE b.org=:org AND b.id=:bill""",
         bill=doc.bill,
     ).scalar()
     if remaining is None:
@@ -362,20 +367,23 @@ def payroll(s, u, doc):
     if half_days != doc.expected_half_days:
         raise Conflict("Attendance changed. Refresh and review pay.")
     gross = (doc.daily * half_days + 1) // 2 + doc.bonus
-    net = gross - doc.deductions
+    rate_amount = (gross * doc.deduction_rate + 5000) // 10000
+    net = gross - doc.deductions - rate_amount
     if net < 0:
         raise Conflict("Deductions exceed gross pay.")
     run(
         s,
         """INSERT INTO org_payroll VALUES(:org,:employee,:period,:through_day,:daily,:half_days,
-         :bonus,:deductions,:gross,:net,:included,:login,NULL)""",
+         :bonus,:deductions,:gross,:net,:included,:login,NULL,:deduction_rate,:rate_amount)""",
         employee=doc.employee,
         period=doc.period,
         through_day=today.isoformat(),
         daily=doc.daily,
         half_days=half_days,
         bonus=doc.bonus,
-        deductions=doc.deductions,
+        deductions=doc.deductions + rate_amount,
+        deduction_rate=doc.deduction_rate,
+        rate_amount=rate_amount,
         gross=gross,
         net=net,
         included=int(doc.in_cost),
@@ -409,7 +417,8 @@ def report(s, period):
         expenses=expense,
         payroll=wages,
         net=sales - cost - expense - wages,
-        collections=amount("org_payments", "amount", "dated"),
+        collections=amount("org_payments", "amount", "dated") - amount("org_payment_reversals","amount","dated"),
+        reversals=amount("org_payment_reversals","amount","dated"),
         tax=amount("org_bills", "cgst+local_tax+igst", "dated"),
     )
 
@@ -439,6 +448,23 @@ def install(api):
     def receive(doc: Payment, request: Request):
         with access.authorized(request, "finance", True) as (s, u):
             return payment(s, u, doc)
+
+    @api.post("/api/payments/{payment_id}/reverse")
+    def reverse_payment(payment_id: Code, doc: Reversal, request: Request):
+        with access.authorized(request, "finance", True) as (s,u):
+            lock(s)
+            row = run(s, """SELECT p.bill,p.amount,r.payment FROM org_payments p
+                LEFT JOIN org_payment_reversals r ON r.org=p.org AND r.payment=p.id
+                WHERE p.org=:org AND p.id=:id""",id=payment_id).first()
+            if not row:
+                raise Missing("Payment not found.")
+            if row.payment:
+                raise Conflict("This payment has already been reversed.")
+            run(s, """INSERT INTO org_payment_reversals VALUES(:org,:id,:amount,:dated,:reason,:creator)""",
+                id=payment_id,amount=row.amount,dated=business_day().isoformat(),
+                reason=doc.reason,creator=u["login"])
+            access.event(s,u,"Payment reversed",row.bill+" / "+payment_id)
+            return {"id":payment_id}
 
     @api.get("/api/people")
     def people(request: Request, period: Period):

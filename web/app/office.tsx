@@ -420,7 +420,9 @@ type Bill = {
   total: number;
   balance: number;
   shipment: string;
-  payments: { dated: string; amount: number; method: string; id: string }[];
+  payments: { dated: string; amount: number; method: string; id: string;
+    reversed_on: string | null; reversed_by: string | null; reversal_reason: string | null;
+  }[];
   details: {
     seller: Contact;
     buyer: Contact;
@@ -568,7 +570,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
     </>
   );
 }
-function PrintBill({ b, close }: { b: Bill; close: () => void }) {
+function PrintBill({ b, close, reverse }: { b: Bill; close: () => void; reverse:(id:string,amount:number)=>void }) {
   const d = b.details;
   return (
     <Dialog title={"Tax invoice · " + b.id} close={close}>
@@ -638,6 +640,13 @@ function PrintBill({ b, close }: { b: Bill; close: () => void }) {
         {b.payments.map((p) => (
           <small key={p.id}>
             {day(p.dated)} · {p.id} · {p.method} · {money(p.amount)}
+            {p.reversed_on ? (
+              <> · Reversed {day(p.reversed_on)}
+                <span className="internal-note"> · @{p.reversed_by} · {p.reversal_reason}</span>
+              </>
+            ) : (
+              <button className="link" onClick={()=>reverse(p.id,p.amount)}>Reverse payment</button>
+            )}
           </small>
         ))}
         <p className="signature">Authorised signatory ____________________</p>
@@ -652,6 +661,43 @@ function PrintBill({ b, close }: { b: Bill; close: () => void }) {
       </div>
     </Dialog>
   );
+}
+function GstExport({bills,today}:{bills: Bill[];today:string}) {
+  const [month,set] = useState(today.slice(0,7));
+  const sales = bills.filter(b => b.dated.startsWith(month+"-"));
+  function download() {
+    // Quote fields, including embedded separators. Neutralise spreadsheet formulas.
+    const field = (v:string|number) => {
+      let s=String(v).replace(/[\r\n\t]/g," ");
+      if (/^[\s\uFEFF]*[=+\-@]/.test(s)) s="'"+s;
+      return '"'+s.replaceAll('"','""')+'"';
+    };
+    const rupees=(n:number)=>(n/100).toFixed(2);
+    const rows: (string|number)[][] = [
+      ["Invoice","Date","Seller GSTIN","Customer","Buyer GSTIN","Place of supply","Reverse charge","SKU","Item","HSN","Quantity","Unit","GST rate %","Taxable INR","CGST INR","SGST INR","UTGST INR","IGST INR","Total INR"],
+      ...sales.map(b=>{
+        const d=b.details;
+        return [b.id,b.dated,d.seller.gstin,d.buyer.name,d.buyer.gstin || "Unregistered",d.place,d.reverse_charge?"Yes":"No",d.sku,d.name,d.hsn,d.units,d.unit,d.rate/100,
+          rupees(b.revenue),rupees(b.cgst),rupees(d.local_type==="SGST"?b.local_tax:0),
+          rupees(d.local_type==="UTGST"?b.local_tax:0),rupees(b.igst),rupees(b.total)];
+      })
+    ];
+    const csv=rows.map(row=>row.map(field).join(",")).join("\r\n");
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+    a.download="GST-sales-"+month+".csv";
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  }
+  return <section className="panel padded split">
+    <div>
+      <h2>Monthly GST sales register</h2>
+      <p>{sales.length} invoices · {money(sales.reduce((sum,b)=>sum+b.total,0))} including GST</p>
+      <small>Includes all issued invoices for the month. For review before filing.</small>
+    </div>
+    <Month month={month} set={set} max={today.slice(0,7)} />
+    <button onClick={download} disabled={!sales.length}>Export GST CSV</button>
+  </section>;
 }
 function Billing({ data, reload, go }: Props) {
   const { r, loading } = useData<Bill[]>("billing", data);
@@ -816,7 +862,21 @@ function Billing({ data, reload, go }: Props) {
         Open an invoice number for its payment history and printable copy.
         Amounts reflect saved records only.
       </small>
-      {selected && <PrintBill b={selected} close={() => pick(undefined)} />}
+      <GstExport bills={r} today={data.today} />
+      {selected && <PrintBill b={selected} close={() => pick(undefined)}
+        reverse={(id, amount)=>{
+          pick(undefined);
+          show({
+            title: "Reverse payment · "+id,
+            submit: "Confirm reversal",
+            path: "payments/"+encodeURIComponent(id)+"/reverse",
+            body: f=>({reason:val(f,"reason")}),
+            fields: <>
+              <p>Restore {money(amount)} to the balance on {selected.id}. This records a correction today and leaves the original payment in the history. No money will be sent.</p>
+              <label>Reason for reversal<input required name="reason" maxLength={80} /></label>
+            </>
+          });
+        }} />}
     </div>
   );
 }
@@ -831,6 +891,8 @@ type Wage = {
   daily: number;
   bonus: number;
   deductions: number;
+  deduction_rate: number;
+  rate_amount: number;
   paid: string | null;
   in_cost: number;
 };
@@ -850,10 +912,15 @@ function WageFields({
 }) {
   const [daily, rate] = useState(""),
     [bonus, extra] = useState("0"),
-    [deduct, cut] = useState("0");
+    [deduct, cut] = useState("0"),
+    [percent,setPercent] = useState("0");
   const gross =
     Math.round((Math.round(Number(daily) * 100) * days) / 2) +
     Math.round(Number(bonus) * 100);
+  const bps = Math.round(Number(percent)*100);
+  const rateAmount=Number.isSafeInteger(gross) && Number.isSafeInteger(bps)
+    ? Number((BigInt(gross)*BigInt(bps)+BigInt(5000))/BigInt(10000)) : 0;
+  const deductions=rateAmount+Math.round(Number(deduct)*100);
   return (
     <>
       <div>
@@ -884,7 +951,7 @@ function WageFields({
           />
         </label>
         <label>
-          Deductions (₹)
+          Fixed deductions (₹)
           <input
             name="deductions"
             {...amount}
@@ -893,6 +960,11 @@ function WageFields({
           />
         </label>
       </div>
+      <label>
+        Deduction rate (% of gross)
+        <input {...amount} name="deduction_rate" max="100" value={percent} onChange={e=>setPercent(e.target.value)} />
+        <small>Apply the rate you enter to gross pay including the bonus. Leave zero if the fixed amount covers all deductions.</small>
+      </label>
       <label>
         Expense treatment
         <select name="allocation">
@@ -905,12 +977,15 @@ function WageFields({
           Gross wages<b>{money(gross)}</b>
         </div>
         <div>
-          Net pay<b>{money(gross - Math.round(Number(deduct) * 100))}</b>
+          Total deductions<b>{money(deductions)}</b>
+        </div>
+        <div>
+          Net pay<b>{money(gross - deductions)}</b>
         </div>
       </div>
       <small>
         Review the month before finalising. Unmarked days contribute no pay.
-        Finalising locks this month’s attendance. Enter any deductions manually.
+        Finalising locks this month’s attendance. Verify the deductions before saving.
       </small>
     </>
   );
@@ -1029,6 +1104,7 @@ function Pay({ data, reload }: Props) {
                 money(wage.bonus) +
                 " · Deductions " +
                 money(wage.deductions) +
+                (wage.deduction_rate ? " (includes "+money(wage.rate_amount)+" at "+wage.deduction_rate/100+"%)" : "") +
                 (wage.in_cost ? " · Included in product costs" : "")
               : month === current
                 ? "Finalise payroll after the month ends."
@@ -1053,6 +1129,7 @@ function Pay({ data, reload }: Props) {
                   daily: cents(f, "daily"),
                   bonus: cents(f, "bonus"),
                   deductions: cents(f, "deductions"),
+                  deduction_rate: cents(f,"deduction_rate"),
                   in_cost: val(f, "allocation") === "included",
                 }),
               })
@@ -1111,7 +1188,7 @@ function Pay({ data, reload }: Props) {
       </section>
       <small>
         Monthly pay uses daily rates, with paid leave counted as a full day.
-        Statutory deductions are entered manually.
+        You supply the fixed deductions and rate. Check statutory amounts separately.
       </small>
     </div>
   );
@@ -1127,6 +1204,7 @@ type Statement = {
   net: number;
   tax: number;
   collections: number;
+  reversals: number;
   items: {
     id: string;
     dated: string;
@@ -1251,7 +1329,11 @@ function Profit({ data, reload }: Props) {
         <section className="panel padded">
           <h2>Collections and tax</h2>
           <div className="account-line">
-            <span>Payments received</span>
+            <span>Payments reversed</span>
+            <b>{money(r.reversals)}</b>
+          </div>
+          <div className="account-line">
+            <span>Net collections</span>
             <b>{money(r.collections)}</b>
           </div>
           <div className="account-line">

@@ -273,3 +273,14 @@ COUNTS = [
           FROM org_counts c WHERE c.delta>0 AND c.unit_cost>0
       ) s""",
 ]
+
+# Migration 9. A payment reversal is recorded in the month of correction.
+FINANCE = [
+    """CREATE TABLE org_payment_reversals (
+       org TEXT NOT NULL, payment TEXT NOT NULL, amount BIGINT NOT NULL CHECK(amount>0),
+       dated TEXT NOT NULL, reason TEXT NOT NULL, creator TEXT NOT NULL,
+       PRIMARY KEY(org,payment), FOREIGN KEY(org,payment) REFERENCES org_payments(org,id),
+       FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    "ALTER TABLE org_payroll ADD COLUMN deduction_rate INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE org_payroll ADD COLUMN rate_amount BIGINT NOT NULL DEFAULT 0",
+]

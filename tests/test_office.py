@@ -87,6 +87,34 @@ class OfficeTests(ApiCase):
             (40000, 7200, 47200, 11000),
         )
 
+    def test_payment_correction_preserves_history_and_reopens_balance(self):
+        self.setup_sale()
+        bill = self.post("/api/billing", BILL)
+        paid = dict(id="P1", amount=47200, bill=bill["id"], method="Bank")
+        self.post("/api/payments",paid)
+        path="/api/payments/P1/reverse"
+        reason=dict(reason="Wrong reference")
+        self.post(path,{},422)
+        self.post(path,reason,200)
+        self.post(path,reason,409)
+        result=self.api.get("/api/billing").json()[0]
+        self.assertEqual(result["balance"],47200)
+        self.assertEqual(result["payments"][0]["reversal_reason"],reason["reason"])
+        self.post("/api/payments",paid,409)
+        self.post("/api/payments",dict(paid,id="P2",amount=30000))
+        results=self.api.get("/api/profit?period="+MONTH).json()
+        self.assertEqual((results["collections"],results["reversals"],results["sales"]),(30000,47200,40000))
+
+    def test_deduction_rounding_and_invalid_net(self):
+        mark=dict(employee=OWNER["login"],dated=PAST.isoformat(),state="Present")
+        self.post("/api/attendance",mark,200)
+        doc=dict(employee=OWNER["login"],period=LAST,daily=10005,expected_half_days=2,deductions=100,deduction_rate=1000)
+        self.post("/api/payroll",dict(doc,deduction_rate=10001),422)
+        self.post("/api/payroll",dict(doc,deduction_rate=10000),409)
+        self.assertEqual(self.post("/api/payroll",doc)["net"],8904)
+        record=self.api.get("/api/people?period="+LAST).json()["wages"][0]
+        self.assertEqual((record["deductions"],record["rate_amount"]),(1101,1001))
+
     def test_interstate_and_company_boundary(self):
         self.setup_sale()
         self.post("/api/billing", dict(BILL, seller_version=2), 409)
@@ -199,6 +227,7 @@ class OfficeTests(ApiCase):
             for path in [
                 "billing",
                 "backups",
+                "counts?sku=TABLE-1",
                 "people?period=" + MONTH,
                 "profit?period=" + MONTH,
             ]:
@@ -206,6 +235,8 @@ class OfficeTests(ApiCase):
             self.assertEqual(c.post("/api/contacts", json=BUYER).status_code, 403)
             for action in ("owner-code", "backup-key"):
                 self.assertEqual(c.post("/api/auth/"+action,json={"password":"test-unique-2026"}).status_code, 403)
+            self.assertEqual(c.post("/api/counts",json=dict(id="SC-1",sku="TABLE-1",previous=2,counted=3,reason="No access")).status_code,403)
+            self.assertEqual(c.post("/api/payments/P1/reverse",json=dict(reason="No access")).status_code,403)
             self.assertNotIn("gstin", c.get("/api/workspace").text)
             answer = c.post(
                 "/api/advisor",

@@ -9,6 +9,7 @@ from .schema import (
     ACCESS,
     CATALOG,
     COUNTS,
+    FINANCE,
     OFFICE,
     POSTGRES_ROLES,
     PRODUCTION,
@@ -67,6 +68,7 @@ MIGRATIONS = [
     OFFICE,
     PROTECTION,
     COUNTS,
+    FINANCE,
 ]
 
 

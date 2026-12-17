@@ -48,6 +48,7 @@ ORDER = (
         "org_contacts",
         "org_bills",
         "org_payments",
+        "org_payment_reversals",
         "org_attendance",
         "org_payroll",
         "org_expenses",
