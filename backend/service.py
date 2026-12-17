@@ -59,6 +59,12 @@ def create_order(c, order):
         stamp=now(),
     )
     for line in sorted(order.lines, key=lambda x: x.sku):
+        run(c, """INSERT INTO org_catalog(org,sku,name,kind)
+            VALUES(:org,:sku,:name,'Component') ON CONFLICT DO NOTHING""",
+            sku=line.sku, name=line.name)
+        if run(c, "SELECT kind FROM org_catalog WHERE org=:org AND sku=:sku",
+               sku=line.sku).scalar_one() != "Component":
+            raise Conflict("Choose a component SKU for this purchase.")
         run(
             c,
             "INSERT INTO org_products VALUES (:org, :sku, :name) ON CONFLICT DO NOTHING",
@@ -171,7 +177,7 @@ def create_bom(c, recipe):
             c, "SELECT 1 FROM org_products WHERE org=:org AND sku=:s", s=line.sku
         ).first():
             raise Conflict(
-                f"Unknown SKU {line.sku}. Create a purchase order for this part first."
+                f"Unknown SKU {line.sku}. Add the component in Products first."
             )
         run(
             c,
@@ -290,6 +296,16 @@ def workspace(c):
             item["inbound"] += line["units"] - line["received"]
             item["returned"] += line["returned"]
             item["value"] += (line["received"] - line["returned"]) * line["price"]
+    for part in rows(c, """SELECT p.sku,p.name,c.opening,c.opening_cost,
+         COALESCE(l.remaining,0) AS remaining FROM org_products p
+         JOIN org_catalog c ON c.org=p.org AND c.sku=p.sku
+         LEFT JOIN opening_lots l ON l.org=p.org AND l.sku=p.sku
+         WHERE p.org=:org ORDER BY p.sku"""):
+        sku = part["sku"]
+        item = stock.setdefault(sku, dict(sku=sku, name=part["name"], received=0,
+            returned=0, inbound=0, value=0, price=part["opening_cost"]))
+        item["opening"] = part["opening"]
+        item["value"] += int(part["remaining"]) * part["opening_cost"]
     for item in stock.values():
         item.update(reserved=0, consumed=0)
     for line in rows(
@@ -310,7 +326,7 @@ def workspace(c):
     ):
         stock[line["sku"]]["value"] -= line["units"] * line["price"]
     for item in stock.values():
-        item["on_hand"] = item["received"] - item["consumed"] - item["returned"]
+        item["on_hand"] = item["opening"] + item["received"] - item["consumed"] - item["returned"]
         item["available"] = item["on_hand"] - item["reserved"]
     designs = {}
     for part in rows(

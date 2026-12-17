@@ -7,7 +7,8 @@ from .service import Conflict, Missing, lock_order, now, rows, run
 LOTS = """SELECT b.receipt_id,b.order_id,b.sku,b.price,b.remaining,o.supplier,
     COALESCE((SELECT SUM(q.units) FROM org_requirements q JOIN org_builds j
        ON j.org=q.org AND j.id=q.job WHERE q.org=b.org AND q.sku=b.sku AND j.state='Reserved'),0) AS reserved,
-    SUM(b.remaining) OVER(PARTITION BY b.sku) AS on_hand
+    SUM(b.remaining) OVER(PARTITION BY b.sku) + COALESCE((SELECT l.remaining FROM opening_lots l
+        WHERE l.org=b.org AND l.sku=b.sku),0) AS on_hand
     FROM lot_balances b JOIN org_orders o ON o.org=b.org AND o.id=b.order_id
     WHERE b.org=:org"""
 

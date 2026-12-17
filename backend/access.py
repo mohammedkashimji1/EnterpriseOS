@@ -30,7 +30,7 @@ Login = Annotated[
     ),
 ]
 Password = Annotated[str, Field(min_length=12, max_length=160)]
-Role = Literal["admin", "warehouse", "accountant", "engineer"]
+Role = Literal["admin", "warehouse", "accountant", "engineer", "factory", "sales"]
 ACCESS = {
     "owner": {
         "manage",
@@ -46,12 +46,21 @@ ACCESS = {
     "warehouse": {"stock", "receive", "read"},
     "accountant": {"finance", "read"},
     "engineer": {"design", "stock"},
+    "factory": {"stock", "read", "design", "receive", "dispatch"},
+    "sales": {"sell"},
 }
+for manager in ("owner", "admin"):
+    ACCESS[manager].update({"catalog", "sell", "dispatch"})
+ACCESS["warehouse"].add("dispatch")
 
 
 class Credentials(Model):
     login: Login
     password: Password
+
+
+class SignIn(Credentials):
+    role: Literal["owner", "admin", "accountant", "warehouse", "engineer", "sales", "factory", ""] = ""
 
 
 class Registration(Credentials):
@@ -77,6 +86,10 @@ class Modify(Model):
 
 class Company(Model):
     name: Name
+
+
+class NewCompany(Company):
+    examples: bool = Field(default=False, strict=True)
 
 
 class Switch(Model):
@@ -296,20 +309,20 @@ def install(api):
         return result
 
     @api.post("/api/auth/login")
-    def login(doc: Credentials, req: Request, response: Response):
+    def login(doc: SignIn, req: Request, response: Response):
         limit(doc.login)
         with transaction(api.state.db, write=True) as c:
             row = sql(
                 c,
-                """SELECT u.password_hash,m.org FROM users u JOIN membership m ON m.login=u.login
+                """SELECT u.password_hash,m.org,m.role FROM users u JOIN membership m ON m.login=u.login
                 WHERE u.login=:login AND m.active=1 ORDER BY CASE WHEN m.org='home' THEN 0 ELSE 1 END,m.org LIMIT 1"""
                 + (" FOR UPDATE" if c.dialect.name == "postgresql" else ""),
                 login=doc.login,
             ).first()
-            if not matches(doc.password, row[0] if row else None):
+            if not matches(doc.password, row[0] if row else None) or (doc.role and row[2] != doc.role):
                 raise HTTPException(
                     401,
-                    "Check your username and password or contact your administrator.",
+                    "Check your username, password and role or contact your administrator.",
                 )
             with guard:
                 failures.pop(doc.login, None)
@@ -348,7 +361,7 @@ def install(api):
             return issue(s.conn, req, response, u["login"], s.org)
 
     @api.post("/api/companies", status_code=201)
-    def create(doc: Company, req: Request, response: Response):
+    def create(doc: NewCompany, req: Request, response: Response):
         with authorized(req, "company", True) as (s, u):
             if run(
                 s,
@@ -364,7 +377,10 @@ def install(api):
                 id=org,
                 login=u["login"],
             )
-            event(Scope(s.conn, org), u, "Company created", doc.name)
+            if doc.examples:
+                from .demo import seed
+                seed(Scope(s.conn, org))
+            event(Scope(s.conn, org), u, "Training company created" if doc.examples else "Company created", doc.name)
             return issue(s.conn, req, response, u["login"], org)
 
     @api.post("/api/companies/switch")

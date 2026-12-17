@@ -22,6 +22,8 @@ import { api, scope, type User } from "./data";
 export const roles: Record<string, string> = {
   owner: "Owner",
   admin: "Administrator",
+  sales: "Salesperson",
+  factory: "Factory manager",
   warehouse: "Warehouse manager",
   accountant: "Accountant",
   engineer: "Product engineer",
@@ -145,7 +147,7 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
           </h1>
           <p>
             {setup
-              ? "Set up the owner account for this local installation. Existing records stay in your first company."
+              ? "Set up your owner account. New installations start empty. Existing company records are preserved."
               : activate
                 ? "Use the code from your company administrator."
                 : "Sign in to your company workspace."}
@@ -171,12 +173,20 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
                   <input
                     required
                     name="company"
-                    defaultValue="Aero Works"
+                    placeholder="Your company name"
                     maxLength={80}
                   />
                 </label>
               </>
             )}
+            {!create && <label>
+              Sign in as
+              <select name="role" defaultValue="">
+                <option value="">Use my assigned role</option>
+                {Object.entries(roles).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <small>Your company assigns your access.</small>
+            </label>}
             <label>
               Username
               <input
@@ -257,7 +267,7 @@ export function Account({ user }: { user: User }) {
     fail("");
     say("");
     try {
-      await api(path, body);
+      await api(path, path==="companies" ? {...body,examples:body.examples==="yes"} : body);
       if (path === "auth/password") {
         form.reset();
         say("Password changed. Other sessions were signed out.");
@@ -325,10 +335,13 @@ export function Account({ user }: { user: User }) {
                   maxLength={80}
                 />
               </label>
-              <small>
-                Creates a separate company with empty records and switches to
-                it.
-              </small>
+              <label>Starting records
+                <select name="examples" defaultValue="no">
+                  <option value="no">Empty · add my own products</option>
+                  <option value="yes">Training · include example purchases</option>
+                </select>
+              </label>
+              <small>Creates and opens a separate company. Your current records stay here.</small>
               <button disabled={busy}>
                 <Plus />
                 Create company

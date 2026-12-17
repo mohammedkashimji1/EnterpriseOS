@@ -1,0 +1,50 @@
+.commerce .toolbar,.commerce .actions,.commerce .split{flex-wrap:wrap}
+.commerce .toolbar .search{flex:1 1 210px}
+.commerce .wrap{white-space:normal;min-width:150px;max-width:300px;overflow-wrap:anywhere}
+.commerce summary{color:var(--accent);font-size:12px;margin-top:4px;cursor:pointer}
+.commerce textarea{font:inherit;font-weight:400;color:inherit;resize:vertical;border:1px solid #d8dee6;border-radius:8px;padding:10px;min-width:0;width:100%}
+.commerce input:read-only:not([type=file]){background:var(--paper)}
+.commerce footer{margin:0}
+.commerce .template,.commerce .op-message{display:flex;align-items:center;gap:7px;color:var(--accent)}
+.start-box{display:flex;justify-content:space-between;align-items:center;padding:22px;gap:18px;flex-wrap:wrap;background:linear-gradient(105deg,#eef4fc,#fff)}
+.start-box p{max-width:550px}
+.start-box small{letter-spacing:1.3px;font-size:11px;font-weight:600;color:var(--accent);margin-bottom:5px}
+.overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.overview-stats article{min-width:0;overflow-wrap:anywhere}
+.overview-stats button,.queue button{background:none;box-shadow:none;border:none;text-align:left;justify-content:space-between;padding:0;width:100%}
+.overview-stats button{min-height:24px;color:var(--soft)}
+.overview-stats button:hover span,.queue button:hover{color:#225c99;text-decoration:underline}
+.queue{margin-top:12px}
+.queue button{font-size:13px;font-weight:450;padding:10px 0;gap:12px;border-top:1px solid var(--line);border-radius:0}
+.queue b{margin-left:auto;background:var(--paper);border-radius:6px;padding:2px 8px}
+.queue .needs{background:#fcf2de;color:#89511a}
+.queue svg{color:var(--soft);width:14px}
+.cost-strip{margin:26px 0 12px;height:15px;border-radius:5px;background:#eef1f4;display:flex;overflow:hidden;gap:0}
+.cost-strip span:first-child,.cost-strip + .breakdown i{background:#48668b}
+.cost-strip span:nth-child(2),.cost-strip + .breakdown + .breakdown i{background:#6c9d94}
+.cost-strip span:nth-child(3),.cost-strip + .breakdown + .breakdown + .breakdown i{background:#d3a668}
+.breakdown,.summary-record,.stock-watch{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.breakdown i{height:9px;width:9px;margin-right:9px}
+.breakdown + small{margin-top:14px}
+.stock-watch{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,27%) minmax(110px,auto);gap:16px;align-items:center}
+.stock-watch progress{width:100%;margin:0}
+.stock-watch span{text-align:right}
+.company div,.identity div,.title p{overflow-wrap:anywhere;min-width:0}
+@media(min-width:981px){
+  aside nav{min-height:0;overflow-y:auto;gap:2px;scrollbar-width:thin;padding:3px}
+  aside nav button{padding-block:8px}
+  aside .identity,aside .company,aside .logo{flex-shrink:0}
+  aside .company{margin:10px 0 15px}
+}
+@media(max-width:1170px){.overview-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:740px){
+  .overview-grid,.commerce .fields{grid-template-columns:minmax(0,1fr)}
+  .commerce .padded{padding:16px}
+  .commerce .toolbar .actions,.start-box .actions{flex-shrink:1}
+  .commerce .toolbar button{font-size:13px;padding:8px}
+  .stock-watch{grid-template-columns:1fr 1fr}
+  .stock-watch progress,.overview-stats button>svg{display:none}
+  .overview-stats button span{font-size:12px}
+  .overview-stats article{padding:12px}
+  .overview-stats b{font-size:19px}
+}

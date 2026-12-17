@@ -65,6 +65,13 @@ def register(s, finance):
         row["value"] = row["units"] * row["price"]
         batch["lots"].append(row)
         batch["materials"] += row["value"]
+    for row in rows(s, """SELECT i.job,i.sku,i.units,c.opening_cost AS price
+                FROM org_opening_issues i JOIN org_catalog c ON c.org=i.org AND c.sku=i.sku
+                WHERE i.org=:org ORDER BY i.sku"""):
+        batch = index[row.pop("job")]
+        row.update(receipt_id="Opening balance", order_id="—", value=row["units"] * row["price"])
+        batch["lots"].insert(0, row)
+        batch["materials"] += row["value"]
     for row in rows(
         s,
         """SELECT job,version,labour,overhead,login,note,stamp FROM org_costs
@@ -135,6 +142,10 @@ def reconciliation(s):
         int(r["remaining"]) * r["price"]
         for r in rows(s, "SELECT remaining,price FROM lot_balances WHERE org=:org")
     )
+    opening = 0
+    for lot in rows(s, "SELECT opening,remaining,price FROM opening_lots WHERE org=:org"):
+        opening += lot["opening"] * lot["price"]
+        component_value += int(lot["remaining"]) * lot["price"]
     goods = register(s, True)
     net = sum(r["net"] for r in lines)
     return dict(
@@ -142,7 +153,8 @@ def reconciliation(s):
         components=component_value,
         materials=goods["materials"],
         conversion=goods["labour"] + goods["overhead"],
-        physical_gap=net - component_value - goods["materials"],
+        opening=opening,
+        physical_gap=opening + net - component_value - goods["materials"],
         expected=net,
         posted=journal["net"],
         gap=net - journal["net"],

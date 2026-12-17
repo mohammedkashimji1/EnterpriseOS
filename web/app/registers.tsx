@@ -79,6 +79,7 @@ type Returned = Lot & {
 };
 type Book = { lots: Lot[]; items: Returned[] };
 type Comparison = {
+  opening: number;
   components: number;
   materials: number;
   expected: number;
@@ -302,7 +303,7 @@ function CostSheet({
       </label>
       <div className="ledger">
         <div>
-          Materials from receipts<b>{money(b.materials)}</b>
+          Materials used<b>{money(b.materials)}</b>
         </div>
         <div>
           Batch total<b>{money(subtotal)}</b>
@@ -365,7 +366,7 @@ export function FinishedGoods({ data, reload }: Props) {
                 ],
               ]
             : [
-                ["Finished units", num(r.units), "Completed and in stock"],
+                ["Finished units", num(r.units), "Completed before dispatch"],
                 [
                   "Completed batches",
                   num(active.length),
@@ -424,7 +425,7 @@ export function FinishedGoods({ data, reload }: Props) {
                   {b.version ? "Revise costs" : "Add costs"}
                 </button>
               ) : (
-                <span className="tag Approved">In stock</span>
+                <span className="tag Approved">Completed</span>
               )}
             </div>
             {finance && (
@@ -489,7 +490,7 @@ export function FinishedGoods({ data, reload }: Props) {
       </section>
       {finance && (
         <small>
-          Reversed batches are excluded from totals. Unit costs round to the
+          Production totals exclude reversed batches and precede dispatch. See Products for available stock. Unit costs round to the
           nearest paise. Batch totals use the original amounts.
         </small>
       )}
@@ -895,7 +896,7 @@ export function Reconciliation({
   );
   const values: [string, number][] = [
     ["Parts on hand", r.components],
-    ["Materials in finished goods", r.materials],
+    ["Materials used in production", r.materials],
     ["Unexplained difference", r.physical_gap],
   ];
   return (
@@ -936,7 +937,7 @@ export function Reconciliation({
           ))}
         </div>
         <small>
-          Labour and overhead of {money(r.conversion)} are excluded from this
+          Opening components of {money(r.opening)} are added to net receipts. Labour and overhead of {money(r.conversion)} are excluded from this
           comparison.
         </small>
       </section>

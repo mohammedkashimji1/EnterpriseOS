@@ -109,7 +109,22 @@ let tenant = "";
 export function scope(user: User | null) {
   tenant = user ? user.login + ":" + user.org : "";
 }
+export type Product = {
+  sku: string; name: string; kind: "Component" | "Finished"; unit: string;
+  category: string; description: string; opening: number; opening_cost?: number;
+  price?: number; minimum: number; version: number; available: number;
+  on_hand: number; booked: number; built?: number; dispatched?: number;
+};
+export type Sale = {
+  id: string; customer: string; sku: string; units: number; price?: number;
+  state: "Booked" | "Dispatched" | "Cancelled"; creator: string;
+  created_at: string; updated_at: string; updated_by: string; note: string;
+};
 export type Workspace = {
+  products: Product[];
+  sales: Sale[];
+  component_value?: number;
+  costs?: {materials:number; labour:number; overhead:number; total:number; pending:number; units:number};
   user: User;
   today: string;
   jobs: Job[];

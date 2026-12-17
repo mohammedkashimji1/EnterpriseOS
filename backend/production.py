@@ -33,6 +33,9 @@ def jobs(s):
         parts[row["job"], row["sku"]]["lots"].append(
             {"id": row["receipt_id"], "units": row["units"]}
         )
+    for row in rows(s, "SELECT job,sku,units FROM org_opening_issues WHERE org=:org"):
+        parts[row["job"], row["sku"]]["lots"].append(
+            {"id": "Opening balance", "units": row["units"]})
     return list(index.values())
 
 
@@ -86,6 +89,14 @@ def issue(s, job):
             job=job,
         )
     }
+    # Opening balances predate receipts and must never create supplier liabilities.
+    for lot in rows(s, "SELECT sku,remaining FROM opening_lots WHERE org=:org"):
+        sku = lot["sku"]
+        take = min(remaining.get(sku, 0), int(lot["remaining"]))
+        if take > 0:
+            run(s, "INSERT INTO org_opening_issues VALUES(:org,:job,:sku,:units)",
+                sku=sku, job=job, units=take)
+            remaining[sku] -= take
     for lot in lots:
         sku = lot["sku"]
         take = min(remaining[sku], int(lot["left_qty"]))
@@ -115,6 +126,15 @@ def transition(s, u, job, state, reason=""):
         raise Conflict(f"Order is already {previous.lower()}. Refresh the list.")
     if state == "Completed":
         issue(s, job)
+    if state == "Reversed" and run(s, """SELECT 1 FROM org_catalog c JOIN org_builds b
+            ON b.org=c.org AND b.model=c.name
+            WHERE b.org=:org AND b.id=:job AND c.kind='Finished'
+            AND c.opening + COALESCE((SELECT SUM(x.quantity) FROM org_builds x
+                WHERE x.org=c.org AND x.model=c.name AND x.state='Completed' AND x.id<>:job),0)
+            < COALESCE((SELECT SUM(a.units) FROM org_sales a
+                WHERE a.org=c.org AND a.sku=c.sku AND a.state<>'Cancelled'),0)""",
+            job=job).first():
+        raise Conflict("Reversal would leave too few units for booked or dispatched sales.")
     run(
         s,
         """UPDATE org_builds SET state=:state,updated_at=:stamp,updated_by=:login,reason=:reason

@@ -133,3 +133,52 @@ VALUATION = [
         FROM org_receipt_lines l JOIN org_order_lines p
           ON p.org=l.org AND p.order_id=l.order_id AND p.sku=l.sku""",
 ]
+
+# Migration 5. Extend memberships without replacing accounts or session data.
+ROLES = "('owner','admin','accountant','warehouse','engineer','sales','factory')"
+SQLITE_ROLES = [
+    f"""CREATE TABLE membership_v5 (org TEXT REFERENCES companies(id),login TEXT REFERENCES users(login),
+        role TEXT NOT NULL CHECK(role IN {ROLES}),active INTEGER NOT NULL CHECK(active IN (0,1)),
+        PRIMARY KEY(org,login))""",
+    "INSERT INTO membership_v5 SELECT org,login,role,active FROM membership",
+    "DROP TABLE membership",
+    "ALTER TABLE membership_v5 RENAME TO membership",
+]
+POSTGRES_ROLES = [
+    "ALTER TABLE membership DROP CONSTRAINT membership_role_check",
+    f"ALTER TABLE membership ADD CONSTRAINT membership_role_check CHECK(role IN {ROLES})",
+]
+CATALOG = [
+    """CREATE TABLE org_catalog(
+        org TEXT NOT NULL REFERENCES companies(id), sku TEXT NOT NULL, name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('Component','Finished')),
+        category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'pcs',
+        description TEXT NOT NULL DEFAULT '', price BIGINT NOT NULL DEFAULT 0 CHECK(price>=0),
+        minimum INTEGER NOT NULL DEFAULT 0 CHECK(minimum>=0),
+        opening INTEGER NOT NULL DEFAULT 0 CHECK(opening>=0),
+        opening_cost BIGINT NOT NULL DEFAULT 0 CHECK(opening_cost>=0),
+        version INTEGER NOT NULL DEFAULT 1 CHECK(version>0),
+        PRIMARY KEY(org,sku))""",
+    "CREATE UNIQUE INDEX model_sku ON org_catalog(org,name) WHERE kind='Finished'",
+    "INSERT INTO org_catalog(org,sku,name,kind) SELECT org,sku,name,'Component' FROM org_products",
+    """CREATE TABLE org_opening_issues(
+        org TEXT NOT NULL, job TEXT NOT NULL, sku TEXT NOT NULL, units BIGINT NOT NULL CHECK(units>0),
+        PRIMARY KEY(org,job,sku), FOREIGN KEY(org,job,sku) REFERENCES org_requirements(org,job,sku),
+        FOREIGN KEY(org,sku) REFERENCES org_catalog(org,sku))""",
+    """CREATE VIEW opening_lots AS
+        SELECT c.org,c.sku,c.opening,c.opening_cost AS price,
+          c.opening-COALESCE((SELECT SUM(i.units) FROM org_opening_issues i
+             JOIN org_builds b ON b.org=i.org AND b.id=i.job
+             WHERE i.org=c.org AND i.sku=c.sku AND b.state='Completed'),0) AS remaining
+        FROM org_catalog c WHERE c.kind='Component' AND c.opening>0""",
+    """CREATE TABLE org_sales(
+        org TEXT NOT NULL, id TEXT NOT NULL, customer TEXT NOT NULL, sku TEXT NOT NULL,
+        units INTEGER NOT NULL CHECK(units>0), price BIGINT NOT NULL CHECK(price>0),
+        state TEXT NOT NULL CHECK(state IN ('Booked','Dispatched','Cancelled')),
+        creator TEXT NOT NULL, created_at TEXT NOT NULL, updated_by TEXT NOT NULL,
+        updated_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(org,id), FOREIGN KEY(org,sku) REFERENCES org_catalog(org,sku),
+        FOREIGN KEY(org,creator) REFERENCES membership(org,login),
+        FOREIGN KEY(org,updated_by) REFERENCES membership(org,login))""",
+    "CREATE INDEX sales_by_product ON org_sales(org,sku,state)",
+]

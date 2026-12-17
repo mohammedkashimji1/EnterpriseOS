@@ -42,6 +42,7 @@ def offline(page):
 def signed_in(page, url, setup):
     page.goto(url)
     page.get_by_label("Full name").fill("Demo Owner")
+    page.get_by_label("Company name").fill("Aero Works")
     page.get_by_label("Username").fill("demo.test")
     page.get_by_label("Owner setup code").fill(setup)
     page.get_by_label("Choose a password").fill(secrets.token_urlsafe(20))
@@ -122,6 +123,71 @@ def signed_in(page, url, setup):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+def commerce(page):
+    from backend.catalog import HEADER
+
+    page.set_viewport_size({"width": 1280, "height": 820})
+    button(page, "Products").click()
+    button(page, "Add product").click()
+    page.get_by_label("SKU", exact=True).fill("desk-7")
+    page.get_by_label("Product name").fill("Oak desk")
+    page.get_by_label("Opening quantity").fill("3")
+    page.get_by_label("Selling price per unit").fill("2500")
+    page.get_by_label("Minimum stock").fill("2")
+    button(page, "Save product").click()
+    expect(page.get_by_text("Oak desk", exact=True)).to_be_visible()
+    button(page, "Import CSV").click()
+    page.locator("input[type=file]").set_input_files({
+        "name": "items.csv", "mimeType": "text/csv",
+        "buffer": (HEADER + "\nWD,Wood,Component,pcs,Materials,,4,200,,1").encode()
+    })
+    button(page, "Import products").click()
+    expect(page.get_by_text("Wood", exact=True)).to_be_visible()
+    button(page, "Employees").click()
+    invitations = {}
+    for role in ("sales", "factory"):
+        page.get_by_label("Full name").fill("Test "+role)
+        page.get_by_label("Username").fill(role)
+        page.locator("select[name=role]").first.select_option(role)
+        button(page, "Create activation code").click()
+        invitations[role] = page.locator(".warning code").inner_text()
+        button(page, "Hide code").click()
+    button(page, "Sign out").click()
+    for role in ("sales", "factory"):
+        button(page, "I have an activation code").click()
+        page.get_by_label("Username").fill(role)
+        page.locator("input[name=code]").fill(invitations[role])
+        password = secrets.token_urlsafe(20)
+        page.locator("input[name=password]").fill(password)
+        button(page, "Activate account").click()
+        button(page, "Sign out").click()
+        page.locator("select[name=role]").select_option(role)
+        page.get_by_label("Username").fill(role)
+        page.locator("input[name=password]").fill(password)
+        button(page, "Sign in").click()
+        button(page, "Sales orders").click()
+        expect(button(page, "Employees")).to_have_count(0)
+        if role == "sales":
+            button(page, "New sales order").click()
+            page.get_by_label("Sales order number").fill("SO-200")
+            page.get_by_label("Customer name").fill("Test customer")
+            button(page, "Book order").click()
+            expect(page.locator("td .tag").first).to_have_text("Booked")
+            expect(button(page, "Dispatch")).to_have_count(0)
+        else:
+            expect(page.get_by_text("Order value", exact=True)).to_have_count(0)
+            button(page, "Dispatch").click()
+            button(page, "Confirm dispatch").click()
+            expect(page.locator("td .tag").first).to_have_text("Dispatched")
+        page.set_viewport_size({"width": 390, "height": 844})
+        for view in ("Sales orders", "Products", "Dashboard"):
+            button(page, view).click()
+            expect(page.get_by_role("heading", name=view, exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"), view
+        page.set_viewport_size({"width": 1280, "height": 820})
+        button(page, "Sign out").click()
+
+
 def main():
     if not os.environ.get("CI"):
         raise RuntimeError("Run this check in a disposable CI checkout.")
@@ -156,6 +222,7 @@ def main():
             offline(page)
             print("Offline manufacturing workflow passed")
             signed_in(page, "http://127.0.0.1:" + str(sock.getsockname()[1]), key)
+            commerce(page)
             assert not errors, errors
             print(
                 "Authenticated production, inventory, reversal and supplier views passed"

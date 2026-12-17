@@ -27,6 +27,7 @@ import {
   LogOut,
   ClipboardCheck,
   ChartNoAxesColumn,
+  LayoutDashboard, Tags, ShoppingBag,
 } from "lucide-react";
 import {
   api,
@@ -48,6 +49,7 @@ import { Production, Suppliers, type Selection } from "./operations";
 import { Ledger } from "./ledger";
 import { Dialog } from "./dialog";
 import { FinishedGoods, Returns, Reconciliation } from "./registers";
+import { Overview, Products, Sales } from "./commerce";
 const views = [
   [
     "Purchase orders",
@@ -106,6 +108,9 @@ const views = [
     Scale,
     "Compare receipts after returns with the purchase journal by order.",
   ],
+  ["Dashboard", LayoutDashboard, "Current stock, production costs and work that needs attention."],
+  ["Products", Tags, "Manage components and finished products for this company."],
+  ["Sales orders", ShoppingBag, "Book finished products for customers and track dispatches."],
 ] as const;
 type Mode = "order" | "design" | "detail" | "bill" | "receive" | "approve";
 const filters = [
@@ -297,7 +302,7 @@ function Planner({
   if (!design)
     return (
       <div className="empty">
-        Create a purchase order for components, then save your first design.
+        Add a component in Products before saving your first design.
       </div>
     );
   return (
@@ -464,10 +469,7 @@ export default function Page() {
 function Dashboard({ user }: { user: User }) {
   const can = (permission: string) => user.permissions.includes(permission);
   const finance = can("finance");
-  const start =
-    ({ accountant: 4, engineer: 3, warehouse: 1 } as Record<string, number>)[
-      user.role
-    ] ?? 0;
+  const start = 13;
   const visibleTabs = [
     finance,
     can("receive"),
@@ -482,6 +484,9 @@ function Dashboard({ user }: { user: User }) {
     can("stock") || finance,
     can("read"),
     finance,
+    true,
+    true,
+    can("sell") || can("dispatch") || finance,
   ];
   const [selection, setSelection] = useState<Selection>();
   async function signOut() {
@@ -627,7 +632,7 @@ function Dashboard({ user }: { user: User }) {
           </div>
         </div>
         <nav>
-          {[0, 1, 11, 9, 2, 3, 8, 10, 4, 5, 12, 6, 7].map((i) => {
+          {[13, 14, 15, 0, 1, 11, 9, 2, 3, 8, 10, 4, 5, 12, 6, 7].map((i) => {
             const [title, Icon] = views[i];
             return (
               visibleTabs[i] && (
@@ -694,7 +699,11 @@ function Dashboard({ user }: { user: User }) {
             <div>
               <h1>{views[view][0]}</h1>
               <p>
-                {view === 2 && !finance
+                {view===13 ? data.user.company + " · " + roles[user.role] + " · " + day(data.today) :
+                 view===14 && !can("catalog") ? "Check available quantities and product details." :
+                 view===15 && user.role==="sales" ? "Book available stock and track your own orders." :
+                 view===15 && !can("sell") ? "Review customer orders and dispatch status." :
+                 view === 2 && !finance
                   ? "Track received stock and incoming parts."
                   : view === 10 && !finance
                     ? "Review finished quantities by batch and design revision."
@@ -811,7 +820,10 @@ function Dashboard({ user }: { user: User }) {
               ))}
             </section>
           )}
-          {view === 10 ? (
+          {view===13 ? <Overview data={data} go={go}/> :
+           view===14 ? <Products data={data} reload={reload}/> :
+           view===15 ? <Sales data={data} reload={reload} go={go}/> :
+          view === 10 ? (
             <FinishedGoods data={data} reload={reload} />
           ) : view === 11 ? (
             <Returns data={data} reload={reload} />

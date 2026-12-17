@@ -5,7 +5,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, event, text
 
-from .schema import ACCESS, PRODUCTION, VALUATION
+from .schema import ACCESS, CATALOG, POSTGRES_ROLES, PRODUCTION, SQLITE_ROLES, VALUATION
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "data" / "enterpriseos.db"
@@ -53,6 +53,7 @@ MIGRATIONS = [
     ACCESS,
     PRODUCTION,
     VALUATION,
+    CATALOG,
 ]
 
 
@@ -83,8 +84,28 @@ def transaction(engine, write=False):
         yield conn
 
 
+@contextmanager
+def migration_connection(engine):
+    if engine.dialect.name != "sqlite":
+        with transaction(engine, write=True) as conn:
+            yield conn
+        return
+    # SQLite requires rebuilding membership to extend its CHECK constraint.
+    with engine.connect() as conn:
+        try:
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            yield conn
+            if conn.exec_driver_sql("PRAGMA foreign_key_check").first():
+                raise RuntimeError("Migration failed the foreign key check.")
+            conn.commit()
+        finally:
+            conn.rollback()
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+
+
 def migrate(engine):
-    with transaction(engine, write=True) as conn:
+    with migration_connection(engine) as conn:
         if engine.dialect.name == "postgresql":
             conn.exec_driver_sql("SELECT pg_advisory_xact_lock(7152026)")
         conn.execute(
@@ -96,6 +117,10 @@ def migrate(engine):
         if version > len(MIGRATIONS):
             raise RuntimeError("Database is newer than this app.")
         for number, statements in enumerate(MIGRATIONS[version:], version + 1):
+            if number == 5:
+                roles = SQLITE_ROLES if conn.dialect.name == "sqlite" else POSTGRES_ROLES
+                for statement in roles:
+                    conn.execute(text(statement))
             for statement in statements:
                 conn.execute(text(statement))
             conn.execute(text("INSERT INTO migrations VALUES (:n)"), {"n": number})

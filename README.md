@@ -1,10 +1,10 @@
 # EnterpriseOS
 
-A local manufacturing workspace by Mohammed Kashimji. Track a purchase from order to receipt, compare the invoice with the agreed prices and quantities, and see how many finished units the available parts can support.
+A local manufacturing and sales workspace by Mohammed Kashimji. Manage your catalogue, plan builds, cost completed batches and book finished products for customers.
 
-**Version 0.3.0 · Private development prototype · Fictional data only**
+**Version 0.5.0 · Private local development build**
 
-## Open without a server
+## Explore the older offline sample
 
 Download the [private project ZIP](https://github.com/mohammedkashimji1/EnterpriseOS/archive/refs/heads/main.zip) while signed in to the owner account and extract it. Double-click **EnterpriseOS-Preview.html** in the extracted folder to explore a self-contained demo in your browser. You can try receiving 50 casters on PO-1041 and check the change in **Build planner**. The preview uses sample data in memory. Reloading restores the examples. It has no sign-in, database connection or external resources.
 
@@ -16,18 +16,41 @@ Double-click **Start-EnterpriseOS.cmd**. The launcher opens [EnterpriseOS](http:
 
 1. On the first launch, enter your name, a company name, a username and a password of at least 12 characters. Select **Create owner account**. Save your password securely. There is no self-service password recovery yet.
 2. The launcher fills the one-time setup code. If you opened the address directly, reopen the launcher or enter the code from `.runtime/owner-setup.txt`. Keep it private. The default local setup removes the file after registration.
-3. The first company contains the existing records or, on a fresh local installation, sample data for Aero Works. To start with empty records, use **Workspace** to create another company. Switch back to the first company to explore the demo.
+3. New installations start empty. Existing local records stay in the first company. Use **Workspace → New company** to start a separate empty business or choose **Training** to load examples. Name the training company distinctly. Training records stay separate from other companies.
 
 Each database has its own owner and accounts. The app uses a local sign-in separate from GitHub. Only the first owner can self-register. Sessions expire after eight hours. You can change your password in **Workspace**.
 
+## Start with your products
+
+1. As the owner or administrator, open **Products → Add product**. Use a unique SKU and enter the product name, unit, category, description, opening quantity and minimum level. All quantities use whole units. Zero disables the low-stock alert. Review opening figures before saving. You can subsequently change the description, category, minimum and selling price. SKU, name, type, unit and opening figures stay fixed for stock history.
+2. For a **Component**, enter the unit cost in rupees when recording opening stock. This quantity can be used immediately in a design. Purchasing and receiving record subsequent supply. Opening stock is used first and creates no purchase invoice.
+3. For a **Finished product**, set a selling price. Enter existing units as opening stock, excluding any units already recorded as completed builds. Use the exact model name in **Build planner → New revision** to connect new production. One finished SKU pools all revisions of that model. The model name is case-sensitive.
+4. For bulk entry, choose **Products → Import CSV**, download the blank template and save a UTF-8 CSV with the original header. Enter up to 500 new rows per file, at most 500 KB. Check the preview and confirm. Errors reject the entire file. Existing products stay unchanged.
+
+```csv
+sku,name,kind,unit,category,description,opening,opening_cost_inr,price_inr,minimum
+WOOD-1,Oak board,Component,pcs,Materials,Oak panel,10,125.50,,3
+DSK-1,Oak desk,Finished,pcs,Office,Two drawers,4,,6500,1
+```
+
+## Book and dispatch
+
+Open **Sales orders → New sales order**, enter a reference and customer, then select one finished SKU and a quantity. Booking holds available stock at the current catalogue price. It does not reduce physical on-hand quantities. Cancelling an open order requires a reason and releases the reservation. Dispatch confirms physical shipment of the whole order and cannot be undone in this version. Production reversals cannot leave booked or dispatched orders short.
+
+**Products** shows current balances. **Finished goods** shows production history and batch costs before dispatch. **Dashboard** shows open and dispatched order values and production costs for the current company, filtered by access. These amounts do not represent payments or profit. Business records stay in the local database. Do not commit company files, setup keys or databases to GitHub.
+
 ## Access and companies
+
+Choose **Use my assigned role** at sign-in, or select the role assigned by your employer. The server checks credentials and membership. Selecting a different title cannot elevate access.
 
 | Role | What the person can do |
 | --- | --- |
 | Owner | Run all workflows, create and rename companies, manage administrators and employees |
-| Administrator | Run purchasing, receiving, planning and finance workflows, manage non-admin employees |
+| Administrator | Manage products, sales, dispatch, purchasing, receiving, planning and finance, manage non-admin employees |
 | Accountant | Inspect orders, record and review invoices, post and reverse purchase entries |
-| Warehouse manager | Receive goods, complete reserved jobs and check quantities without prices |
+| Warehouse manager | Receive goods, complete reserved jobs, dispatch sales and check quantities without prices |
+| Salesperson | View finished products and sale prices, book orders, view and cancel own open orders |
+| Factory manager | Plan, reserve, complete and cancel builds, receive and return materials, dispatch orders, view quantities without prices |
 | Product engineer | Manage bill of materials revisions, plan builds, reserve components and cancel reservations |
 
 The server checks permissions and company membership for each request. Each company has its own orders, stock, designs, employees, journal and activity history. The owner can switch between companies. Usernames are unique across the installation.
@@ -36,7 +59,7 @@ In **Employees**, the owner or an authorised administrator can create a single-u
 
 ## Try a purchase from receipt to journal
 
-Use the sample company as the owner. The following steps persist changes in the local demo.
+Create or switch to the training company as the owner. The following steps persist changes in the local demo.
 
 1. In **Build planner**, select Aero task chair, revision A. The target of 200 chairs requires 1,000 casters. The warehouse has 950, enough for 190 chairs.
 2. In **Purchase orders**, open **PO-1041**. The invoice covers 1,000 casters at ₹500 each. The 50 missing casters account for the ₹25,000 difference.
@@ -54,7 +77,7 @@ The purchase journal records equal amounts in inventory and accounts payable. Am
 3. Select **Complete** on the order and confirm. The build consumes all required parts in one transaction. Now 900 casters are on hand, all 900 are available, and the register shows 10 finished units. Expand the order for receipt lot references.
 4. **Cancel** releases a reservation before completion. **Reverse** corrects an erroneous completion and restores the original receipt lots. Both require a reason. An owner or administrator can reverse a completion. Reversed and cancelled order numbers remain in history.
 
-Each order stores its component requirements when reserved. The warehouse issues stock from the oldest recorded receipt first, including when an earlier delivery date was entered later. The component stock value follows the original lot prices. The register totals completed units by order. No production costs, labour, tax or finished goods journal entries are posted.
+Each order stores its component requirements when reserved. After using opening balances, the warehouse issues stock from the oldest recorded receipt first, including when an earlier delivery date was entered later. The component stock value follows the original lot prices. The register totals completed units by order. Use **Finished goods → Add costs** to record batch labour and overhead. Material cost comes from actual lots. Revisions retain their history. Batch costs do not post journal entries. **Supplier returns** supports physical returns and full supplier credits. **Reconciliation** compares net receipts with the purchase journal and tracks material balances separately.
 
 ## Supplier delivery analysis
 
@@ -97,7 +120,7 @@ Next.js exports static files to `web/out`. FastAPI serves the interface and API 
 npm.cmd install --prefix .runtime --ignore-scripts --no-fund --no-audit @embedded-postgres/windows-x64@17.12.0-beta.19
 ```
 
-Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact.
+Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward.
 
 ### Checks
 
@@ -113,8 +136,10 @@ The read-only GitHub Actions workflow runs on relevant pushes to develop. It che
 
 ## Limits and next milestones
 
-The app runs on loopback and is intended for fictional data on a trusted development machine. It supports one final invoice per order and a two-account purchase journal. It has no payment processing, taxes, supplier returns, invoice replacement, period close or full general ledger. The planner checks material availability only.
+This is a private, single-computer prototype. Different employees sign in on the same installation. A separate checkout has a separate database. Back up the original database before an upgrade. Validate against a copy of your records before relying on the system. The older HTML demonstration is independent and resets on refresh.
 
-1. Add production costing and a finished-goods stock register.
-2. Support invoice corrections, supplier returns and reconciliation.
-3. Evaluate delivery risk on representative historical orders before relying on it operationally.
+The app supports whole-unit quantities, single-product sales orders, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch records shipment without sales invoicing, tax, payment collection or cost-of-sales accounting.
+
+1. Add tested backup and restore, account recovery and audited stock corrections.
+2. Support multiple sales lines, partial dispatch, customer returns, invoices and payment reconciliation.
+3. Evaluate supplier delay estimates against representative historical orders and review access controls before any network deployment.

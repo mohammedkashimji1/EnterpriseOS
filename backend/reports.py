@@ -143,6 +143,7 @@ class Difference(Model):
 
 class Reconciliation(Model):
     lines: list[Difference]
+    opening: int
     components: int
     materials: int
     conversion: int

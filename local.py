@@ -156,7 +156,6 @@ if __name__ == "__main__":
         url = postgres()
         os.environ["ENTERPRISEOS_DB"] = url
         os.environ["ENTERPRISEOS_TEST_POSTGRES"] = url
-        os.environ.setdefault("ENTERPRISEOS_DEMO", "1")
     if args.action == "test":
         sys.exit(subprocess.call([sys.executable, "-m", "unittest", "-v"]))
     if args.open:

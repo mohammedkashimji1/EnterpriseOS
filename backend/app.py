@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from html import escape
 from json import dumps
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
     access,
+    catalog,
     ledger,
     production,
     reports,
@@ -149,6 +150,7 @@ def make_app(url=None, demo=False, setup_key=None):
         )
 
     access.install(api)
+    catalog.install(api)
 
     def assigned(order, user):
         if "finance" in access.ACCESS[user["role"]]:
@@ -185,6 +187,7 @@ def make_app(url=None, demo=False, setup_key=None):
         with access.authorized(request) as (s, u):
             data = service.workspace(s)
             rights = access.ACCESS[u["role"]]
+            catalog.enrich(s, u, data)
             data["jobs"] = production.jobs(s) if "stock" in rights else []
             data["suppliers"] = (
                 suppliers.report(data["orders"]) if "read" in rights else None
@@ -315,6 +318,8 @@ def make_app(url=None, demo=False, setup_key=None):
     def finished_goods(request: Request) -> reports.ValuedRegister | reports.Register:
         """Count completed lots. Only finance roles receive costs and lot valuations."""
         with access.authorized(request) as (s, u):
+            if not {"stock", "finance"} & access.ACCESS[u["role"]]:
+                raise HTTPException(403, "Your role does not include production history.")
             return valuation.register(s, "finance" in access.ACCESS[u["role"]])
 
     @api.post("/api/production/{job}/costs", tags=["Production"], status_code=201)
@@ -366,4 +371,4 @@ def make_app(url=None, demo=False, setup_key=None):
 
 
 url = os.getenv("ENTERPRISEOS_DB")
-app = make_app(url, demo=os.getenv("ENTERPRISEOS_DEMO", "0" if url else "1") == "1")
+app = make_app(url, demo=os.getenv("ENTERPRISEOS_DEMO", "0") == "1")

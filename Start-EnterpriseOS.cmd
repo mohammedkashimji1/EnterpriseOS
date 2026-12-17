@@ -30,7 +30,7 @@ if not exist ".venv\ready-v1" (
     echo installed>.venv\ready-v1
 )
 if not exist "web\out\index.html" goto :build
-if exist "web\out\version-0.4.0.txt" goto :start
+if exist "web\out\version-0.5.0.txt" goto :start
 :build
 node --version >nul 2>&1
 if errorlevel 1 goto :neednode
