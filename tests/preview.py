@@ -24,9 +24,11 @@ def render(page, url, setup):
     images = {}
     def capture(label):
         page.evaluate("document.fonts.ready.then(() => window.scrollTo(0,0))")
-        assert page.locator("input[type=password], .protection").count() == 0
-        pic = page.screenshot(type="jpeg", quality=90, animations="disabled", full_page=True)
-        (OUT / (label + ".jpg")).write_bytes(pic)
+        assert not any(page.locator("input[type=password]").evaluate_all("els => els.map(e => e.value.length > 0)"))
+        assert not page.locator(".protection code, .protection pre").count()
+        assert setup not in page.locator("body").inner_text()
+        assert password not in page.locator("body").inner_text()
+        pic = page.screenshot(type="jpeg", quality=78, animations="disabled", full_page=True)
         images[label] = "data:image/jpeg;base64," + base64.b64encode(pic).decode("ascii")
 
     page.set_viewport_size({"width": 1440, "height": 1040})
@@ -103,6 +105,7 @@ ASH-01,Ash board,Component,pcs,Wood,Planed,34,850,,12"""
     page.get_by_label("Dispatch reference").fill("DSP-205")
     page.get_by_label("Dispatch DSK-01", exact=True).fill("8")
     page.get_by_label("Dispatch STL-02", exact=True).fill("0")
+    capture("Partial dispatch")
     button(page, "Confirm dispatch").click()
     expect(order.locator(".tag")).to_have_text("Partial")
     button(page, "GST invoices").click()
@@ -111,6 +114,7 @@ ASH-01,Ash board,Component,pcs,Wood,Planed,34,850,,12"""
     page.get_by_label("HSN code").fill("9403")
     page.get_by_label("GST rate (%)").fill("18")
     page.get_by_label("Verified unit cost").fill("8400")
+    capture("Create invoice")
     button(page, "Record invoice").click()
     expect(page.get_by_role("row").filter(has_text="DSP-205")).to_contain_text("Unpaid")
     capture("GST invoices")
@@ -120,6 +124,7 @@ ASH-01,Ash board,Component,pcs,Wood,Planed,34,850,,12"""
     page.get_by_label("Return reference").fill("RET-101")
     page.get_by_label("Return DSK-01", exact=True).fill("1")
     page.get_by_label("Return reason").fill("Check the left corner for transit damage")
+    capture("Record return")
     button(page, "Confirm return").click()
     button(page, "Inspect return").wait_for()
     button(page, "Dashboard").click()
@@ -136,41 +141,52 @@ ASH-01,Ash board,Component,pcs,Wood,Planed,34,850,,12"""
         page.get_by_text(marker, exact=False).first.wait_for()
         capture(section)
 
-    document = """<!doctype html><html lang="en"><meta charset="utf-8"><title>EnterpriseOS · Preview</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>
-*{box-sizing:border-box} body{font:15px system-ui;color:#192b40;background:#eef1f5;margin:0}
-header{padding:16px 3vw;background:white;border-bottom:1px solid #d6e0e9}
-nav{display:flex;gap:6px;overflow:auto;padding:13px 0 2px}
-small{margin-left:12px;color:#607186}button{white-space:nowrap;padding:9px 14px;border:1px solid #dae1e8;background:white;border-radius:8px;color:#354e69;cursor:pointer}
-button[aria-pressed=true]{color:white;background:#304f73}
-img{display:block;margin:16px auto;max-width:96vw;border-radius:8px;box-shadow:0 3px 16px #182b4410}img.zoom{max-width:none}
-</style><header><strong>EnterpriseOS · v0.9</strong><small>Sample screens · Select a view, then click the image to zoom</small><nav></nav></header><img alt="Dashboard">
-<script>const images=IMAGES;const view=document.querySelector('img');const nav=document.querySelector('nav');
-function select(name){view.src=images[name];view.alt=name;view.className='';for(const b of nav.children)b.setAttribute('aria-pressed',String(b.textContent===name))}
-for(const label of ['Dashboard','Products','Upload catalogue','New sales order','Sales orders','GST invoices','Purchase orders','Finished goods','Suppliers','Mobile']){
-const b=document.createElement('button');b.textContent=label;b.onclick=()=>select(label);nav.append(b)}
-view.onclick=()=>view.classList.toggle('zoom');select('Dashboard')</script></html>"""
-    file = OUT / "EnterpriseOS-Tour.html"
-    file.write_text(document.replace("IMAGES",json.dumps(images)), encoding="utf-8")
-    page.goto(file.resolve().as_uri())
-    for label in images:
-        button(page, label).click()
-        page.locator("img").evaluate("el=>el.decode()")
-        assert page.locator("img").get_attribute("alt")==label
-    print("Verified ten preview panels from the sample database")
-    # Only the fictional gallery can be rendered here. No session or application state is exported.
-    for label in ("Dashboard","Products","Upload catalogue","Mobile"):
-        print("Sample screen " + label)
-        button(page, label).click()
-        frame = page.locator("img")
-        frame.evaluate("el=>el.decode()")
-        encoded = base64.b64encode(frame.screenshot(type="jpeg",quality=75)).decode("ascii")
-        for pos in range(0, len(encoded), 12000):
-            print("JPEG", label, pos, encoded[pos:pos+12000])
-        print("End sample screen")
 
+    sequence = ["Dashboard","Mobile","Ask EnterpriseOS","Products","Add product","Upload catalogue","Contacts","Sales orders","New sales order","Partial dispatch","Record return","GST invoices","Create invoice","Profit & loss","Purchase orders","Deliveries","Supplier returns","Suppliers","Inventory","Build planner","Production orders","Finished goods","Invoice review","Purchase journal","Reconciliation","Attendance & pay","Employees","Backups","Workspace","Sign in"]
+    for label in sequence:
+        if label in images or label in ("Add product", "Sign in"):
+            continue
+        page.locator("nav").get_by_role("button", name=label, exact=True).click()
+        expect(page.locator("h1")).to_have_text(label)
+        capture(label)
+    button(page, "Products").click()
+    button(page, "Add product").click()
+    page.locator("dialog").wait_for()
+    capture("Add product")
+    page.keyboard.press("Escape")
+    if page.locator("dialog").is_visible():
+        page.reload()
+    button(page, "Sign out").click()
+    page.locator("input[type=password]").first.wait_for()
+    capture("Sign in")
+    assert set(sequence) == set(images)
+    document = Path("tests/gallery-shell.html").read_text(encoding="utf-8")
+    document = document.replace("ALL_SCREENS",json.dumps({k:images[k] for k in sequence}))
+    file = OUT / "EnterpriseOS-Preview.html"
+    file.write_text(document, encoding="utf-8")
+    page.goto(file.resolve().as_uri())
+    button(page,"All screens").click()
+    for label in sequence:
+        page.locator("#features").select_option(label=label)
+        page.locator("#screen").evaluate("el=>el.decode()")
+        assert page.locator("#screen").get_attribute("alt")==label
+    button(page,"Interactive demo").click()
+    button(page,"Upload catalogue").click()
+    button(page,"Try sample file").click()
+    page.get_by_role("checkbox").check()
+    button(page,"Import products").click()
+    expect(page.locator("#results")).to_contain_text("13 of 13 products")
+    page.set_viewport_size({"width":390,"height":844})
+    button(page,"All screens").click()
+    page.locator("#features").select_option(label="Mobile")
+    page.locator("#screen").evaluate("el=>el.decode()")
+    assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+    print("Verified", len(sequence), "full-app screens and the interactive sample import")
+    # Only static, fictional screenshots are emitted. No keys or live data.
+    for i,label in enumerate(sequence):
+        encoded=images[label].split(",",1)[1]
+        for pos in range(0,len(encoded),12000):
+            print("FRAME", i, pos, encoded[pos:pos+12000], flush=True)
 
 def main():
     if not os.environ.get("CI"):
