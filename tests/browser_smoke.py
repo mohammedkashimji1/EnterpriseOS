@@ -21,6 +21,9 @@ def button(page, label):
 
 def offline(page):
     page.goto(Path("EnterpriseOS-Preview.html").resolve().as_uri())
+    page.locator(".catalogue-guide summary").click()
+    expect(page.locator(".catalogue-guide ol")).to_contain_text("Start-EnterpriseOS.cmd")
+    page.locator(".catalogue-guide summary").click()
     button(page, "Production orders").click()
     expect(page.locator(".stats").get_by_text("190", exact=True)).to_be_visible()
     button(page, "Reserve parts").click()
@@ -427,6 +430,9 @@ def commerce(page):
     button(page, "Save product").click()
     expect(page.get_by_text("Oak desk", exact=True)).to_be_visible()
     button(page, "Upload catalogue").click()
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download blank CSV template").click()
+    assert download.value.path().read_text(encoding="utf-8-sig").strip() == HEADER
     page.locator("input[type=file]").set_input_files(
         {
             "name": "items.csv",

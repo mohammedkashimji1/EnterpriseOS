@@ -2,7 +2,7 @@
 
 A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.8.0 · Private local development build**
+**Version 0.9.0 · Private local development build**
 
 ## Start the full app on Windows
 
@@ -29,10 +29,27 @@ The recovery code resets an owner's login. The backup key opens snapshots. Neith
 
 ## Start with your products
 
+If you see training orders, sign in as owner and open **Workspace → New company**. Choose **Empty · add my own products** and select **Create company**. Confirm the company name at the top. The original company remains available in **Workspace → Active company**.
+
 1. As the owner or administrator, open **Products → Add product**. Use a unique SKU and enter the product name, unit, category, description, opening quantity and minimum level. All quantities use whole units. Zero disables the low-stock alert. Review opening figures before saving. You can subsequently change the description, category, minimum and selling price. SKU, name, type, unit and opening figures stay fixed for stock history.
 2. For a **Component**, enter the unit cost in rupees when recording opening stock. This quantity can be used immediately in a design. Purchasing and receiving record subsequent supply. Opening stock is used first and creates no purchase invoice.
 3. For a **Finished product**, set a selling price. Enter existing units as opening stock, excluding any units already recorded as completed builds. Use the exact model name in **Build planner → New revision** to connect new production. One finished SKU pools all revisions of that model. The model name is case-sensitive.
-4. For bulk entry, choose **Products → Import CSV**, download the blank template and save a UTF-8 CSV with the original header. Enter up to 500 new rows per file, at most 500 KB. Check the preview and confirm. Errors reject the entire file. Existing products stay unchanged.
+4. Choose **Products → Upload catalogue**. Check the destination company, choose a file and review the rows, quantities, costs and prices. The search box filters the preview only. Confirm the entire file and select **Import products**. After a refresh the products remain in the same company. Imports only add new SKUs. A duplicate SKU, duplicate finished product name or invalid row rejects the entire file.
+
+### Upload options
+
+| File | Preparation | Maximum |
+| --- | --- | --- |
+| CSV | Use the [blank template](web/public/enterpriseos-products.csv) or save an Excel sheet as UTF-8 CSV. | 500 KB |
+| JSON | Supply an array of products or a JSON object with a `products` array. | 500 KB |
+| SQLite | Use a standalone copy containing a plain `products` table. Python must support SQLite deserialization. | 5 MB |
+
+All formats allow up to 500 new products per file. Use the column names below. Column order can vary. SKU, name and kind are required. The importer also understands common headings such as Product code, Product name, Type, Opening stock, Selling price and Unit cost. Use INR and up to two decimal places for prices and costs. Remove extra columns and export only product data. For MySQL, PostgreSQL or another system, export the product columns to CSV or JSON.
+
+The local app reads the selected file and imports product records. It never installs a replacement database or runs a SQL dump. Use **Backups** for full EnterpriseOS recovery. Keep real catalogues and databases out of GitHub.
+
+A CSV with one component and one finished product looks like this.
+
 
 ```csv
 sku,name,kind,unit,category,description,opening,opening_cost_inr,price_inr,minimum
@@ -51,7 +68,8 @@ Open **Count stock** again for the original balance, new balance, operator, date
 1. Choose **Sales orders → New sales order**. Enter a unique reference and the customer’s name. Select a finished product and quantity. Use **Add product line** for up to 20 distinct products per order. Combine repeated SKUs in one line.
 2. Check the quantities and prices before booking. All lines reserve stock together. If a price or available quantity has changed, refresh and review the order. Booking leaves physical stock unchanged. To cancel an unshipped, uninvoiced order, enter a reason to release its reservations.
 3. When goods leave, select **Dispatch**. Enter only the quantities leaving now. Set any line you are skipping to zero. **Confirm dispatch** deducts the shipment from stock. The remaining quantities stay reserved and the order shows **Partial** until all lines have shipped.
-4. For goods received back in saleable condition, choose **Record return**, enter the quantities received and give a reason. Confirming immediately restores available stock. It leaves the original shipment in **History** and does not create a replacement shipment. Keep damaged or quarantined goods out of this workflow.
+4. For received goods choose **Record return**, select the original dispatch and enter quantities and a reason. Choose **Saleable** to restore stock immediately. Choose **Damaged or uncertain** to hold stock outside availability. Enter separate returns for different conditions. Returned units stay in shipment history and do not reopen a dispatch.
+5. Owners, administrators and factory or warehouse managers can open **Sales orders → Returns awaiting inspection**. Choose **Inspect return**, check the goods, enter a note and confirm one outcome for the entire return. Saleable units go back into stock. Damaged units stay out of stock, and their original cost remains in cost of sales. A confirmed inspection is final.
 
 **Products** shows current balances. **Finished goods** shows production history and batch costs. **Dashboard** shows the value awaiting dispatch and the value shipped after returns, subject to role permissions. Review financial credits separately in **GST invoices**. Keep company files, setup keys and databases out of Git.
 
@@ -59,14 +77,14 @@ Open **Count stock** again for the original balance, new balance, operator, date
 
 1. In **Contacts**, set up the seller profile. Add customers and suppliers or complete the entries created from earlier orders. A state entry starts with the two-digit code and a space, for example `29 Karnataka`. The app checks GSTIN format and the state prefix. It cannot verify a registration with a government service.
 2. Book the products in **Sales orders** at their prices before GST. Select or type the customer's exact name. Fill in the customer's billing address and state in **Contacts** before issuing the invoice. Include the GSTIN for a registered buyer.
-3. In **GST invoices → New invoice**, choose an order. The invoice covers the entire order, including any units awaiting dispatch. Enter the HSN, tax rate and verified cost per unit for each product. Select the place of supply. Check the delivery address and reverse charge setting. The ordinary domestic calculation compares the seller's state code to the place of supply. It splits local tax into CGST and the selected SGST or UTGST, or calculates IGST for a different state. Reverse charge adds no tax to the amount payable to the seller.
-4. Check the amounts before recording. The app numbers invoices by financial year starting in April. Each order allows one invoice. Issuing locks the invoice details and blocks cancellation of the sale. Contact edits leave the issued details intact. Dispatch is a separate stock action.
+3. In **GST invoices → New invoice**, choose an order. Under **Invoice coverage**, choose the whole order or a specific dispatch. The whole order includes units awaiting dispatch. A dispatch invoice covers only quantities sent on that shipment. Enter the HSN, tax rate and verified cost per unit for each product. Select the place of supply. Check the delivery address and reverse charge setting. The ordinary domestic calculation compares the seller's state code to the place of supply. It splits local tax into CGST and the selected SGST or UTGST, or calculates IGST for a different state. Reverse charge adds no tax to the amount payable to the seller.
+4. Check the amounts before recording. The app numbers invoices by financial year starting in April. The first invoice fixes the billing method. A whole-order invoice blocks any further billing. If you select a dispatch, invoice each remaining shipment separately. Each dispatch can be invoiced once. Older orders with returns that have no dispatch reference use whole-order billing. Issuing locks the invoice details and blocks cancellation of the sale. Contact edits leave the issued details intact. Dispatch is a separate stock action.
 5. Open the invoice number to review payments and print or save a PDF. Use **Record payment** for money already received. Enter a unique reference for each full or partial payment. Overpayments are blocked. The app records the payment on the current business date.
 6. To correct a payment entry, open the invoice number, select **Reverse payment** and enter the reason. A full reversal reopens the balance and reduces net collections on the correction date. The original receipt stays in history. Enter the replacement with a new reference. Payment reversals are locked once a refund has been recorded against the invoice.
 
 ## Credit a customer return
 
-1. An owner, administrator or accountant can open **GST invoices → Review credit** once the order has an invoice and a physical return. A return received before billing appears for review when the invoice is issued.
+1. An owner, administrator or accountant can open **GST invoices → Review credit** once the returned units have a matching invoice and any required inspection is complete. A return received before billing appears for review when the invoice is issued.
 2. Compare quantities, the original prices, tax split and proposed balance. Choose **Issue credit note** once per return. The invoice stays intact. The credit reduces the balance and appears in invoice history for printing. Tax rounding across partial credits reconciles to the original line total when the entire line comes back.
 3. If the customer has paid more than the adjusted invoice, the difference appears as **Refund due**. Use **Record refund** only after paying the customer separately. Enter the reference and the amount paid. The app rejects refunds larger than the current amount owed.
 
@@ -77,7 +95,7 @@ Check your tax treatment and document requirements with your accountant before l
 ## Attendance, pay and monthly results
 
 - **Attendance & pay** uses employee accounts in the selected company. Mark each working date. Present and paid leave count as one day, half days count as 0.5 and unmarked or absent days contribute zero. You can change a date before finalising. Review omissions and select a completed month to finalise. Gross pay is daily pay times paid days plus bonus. Enter a fixed deduction, a percentage of gross pay or both. The rate includes the bonus in its base. The app rounds the percentage amount to the nearest paise and adds the fixed deduction. Review the preview and avoid entering the same deduction twice. Finalising locks attendance and pay for that employee and month. Record payment only after paying the employee separately.
-- **Profit & loss** shows the selected month's invoiced revenue before GST, less the unit costs entered when invoicing, operating expenses and gross payroll. Mark payroll already included in product costs to avoid counting those wages twice. Enter other expenses once. Credit notes reduce revenue and the associated product cost in the month of issue. Net collections use payment, reversal and refund dates and appear separately. Unbilled shipments and pending payroll are excluded. This is a management report based on entered values. It does not perform statutory payroll calculations, bank reconciliation or a full ledger close.
+- **Profit & loss** shows the selected month's invoiced revenue before GST, less the unit costs entered when invoicing, operating expenses and gross payroll. Mark payroll already included in product costs to avoid counting those wages twice. Enter other expenses once. Credit notes reduce revenue in the month of issue. Only restocked items reverse the associated product cost. Net collections use payment, reversal and refund dates and appear separately. Unbilled shipments and pending payroll are excluded. This is a management report based on entered values. It does not perform statutory payroll calculations, bank reconciliation or a full ledger close.
 - **Ask EnterpriseOS** matches a question locally to eight supported topics using TF-IDF similarity. Try “Which invoices are unpaid?” or “How many units can we build now?” Answers use records available to the signed-in role. The selected month applies to profit and payroll. The other topics use current data. The assistant has no external model connection and cannot change records.
 
 ## Back up and recover
@@ -153,6 +171,8 @@ Record the actual delivery date on each receipt. The business calendar uses Indi
 
 The prototype requires 20 eligible deliveries, at least three examples of each outcome and three deliveries for the supplier being scored. The model must beat the overall late rate on Brier score across at least five historical checks. These are development thresholds. The sample data is intentionally too small to qualify. A missing score is not a zero risk estimate. All estimates are advisory and never trigger inventory or accounting decisions.
 
+**Expected by** adds an estimated delay to the promised date. Each supplier has a separate history of up to 30 recent eligible deliveries. After five deliveries, the app starts checking the median delay against each subsequent order. The planning buffer appears only when at least five checks show a lower mean absolute error than using the promised date alone. No date is shown for overdue or completed orders, or when evidence is insufficient. Actual lead times can still change.
+
 ## Explore the older offline sample
 
 Double-click **EnterpriseOS-Preview.html** in the extracted folder to explore a self-contained demo in your browser. You can try receiving 50 casters on PO-1041 and check the change in **Build planner**. The preview uses sample data in memory. Reloading restores the examples. It has no sign-in, database connection or external resources.
@@ -165,7 +185,7 @@ Use white and light grey surfaces, fine dividers, readable typography and restra
 
 ## Development
 
-Tested with Python 3.13 and Node.js 22 on Windows x64. Open **EnterpriseOS.code-workspace** in VS Code. Choose **Terminal → Run Task** to start the app, rebuild the interface or run tests. The [standalone lesson](docs/lesson-01.md) only needs Python.
+Use Python 3.13 and Node.js 22 on Windows x64. The automated test suite runs on Linux. Open **EnterpriseOS.code-workspace** in VS Code. Choose **Terminal → Run Task** to start the app, rebuild the interface or run tests. The [standalone lesson](docs/lesson-01.md) only needs Python.
 
 ### Manual setup in PowerShell
 
@@ -190,7 +210,7 @@ Next.js exports static files to `web/out`. FastAPI serves the interface and API 
 npm.cmd install --prefix .runtime --ignore-scripts --no-fund --no-audit @embedded-postgres/windows-x64@17.12.0-beta.19
 ```
 
-Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses. Migration 7 adds owner recovery and a per-database backup key. Migration 8 adds count history and lot tracking. Migration 9 adds payment reversals and pay deduction rates. Migration 10 adds sales lines, shipment and return history, customer credits and refunds. Older orders become single-line orders. Each previously dispatched order gets one historical shipment. Existing invoice details remain intact.
+Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses. Migration 7 adds owner recovery and a per-database backup key. Migration 8 adds count history and lot tracking. Migration 9 adds payment reversals and pay deduction rates. Migration 10 adds sales lines, shipment and return history, customer credits and refunds. Older orders become single-line orders. Each previously dispatched order gets one historical shipment. Existing invoice details remain intact. Migration 11 links invoices and customer returns to dispatches and records inspection decisions. Prior invoices retain whole-order coverage and historical returns keep their stock effect.
 
 ### Checks
 
@@ -208,7 +228,7 @@ The read-only GitHub Actions workflow runs on relevant pushes to `develop`. It c
 
 This is a private, single-computer prototype. Different employees sign in on the same installation. A separate checkout has a separate database. Back up the original database before an upgrade. Validate against a copy of your records before relying on the system. The older HTML demonstration is independent and resets on refresh.
 
-The app supports whole-unit quantities, up to 20 products and one invoice per sales order, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
+The app supports whole-unit quantities, up to 20 products per sales order, whole-order or per-dispatch invoicing, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
-1. Explore invoicing per delivery and a separate inspection process for damaged returns.
+1. Consider a repair or disposal register for damaged units and review which product export formats are most common.
 2. Evaluate supplier delay estimates against representative historical orders and review access controls before any network deployment.

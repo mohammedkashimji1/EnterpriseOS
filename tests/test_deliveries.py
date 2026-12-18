@@ -6,10 +6,11 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import suppliers
+from backend import catalog, db, office, recovery, service, suppliers
 from backend.app import make_app
 from tests.test_api import ApiCase, KEY, OWNER
 from tests.test_catalog import ITEM
@@ -158,7 +159,51 @@ class DeliveryBilling(ApiCase):
         self.assertEqual(self.quantity(), 1)
 
 
+    def test_inspections_and_delivery_invoices_survive_new_backup(self):
+        self.post("/api/billing", dict(BASKET, dispatch="D2"))
+        self.post(BACK, dict(move("R1", 1, 0, "Check packaging"), dispatch="D2", inspect=True))
+        key = self.post("/api/auth/backup-key", {"password": OWNER["password"]}, 200)["code"]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "backups"
+            name = recovery.capture(self.api.app.state.db, folder)
+            recovered = recovery.recover(folder, name, key)
+            with TestClient(make_app("sqlite:///" + recovered.as_posix(), setup_key=KEY)) as other:
+                self.assertEqual(other.post("/api/auth/login", json=OWNER).status_code, 200)
+                bill = other.get("/api/billing").json()[0]
+                self.assertEqual(bill["dispatch"], "D2")
+                self.assertFalse(bill["pending"])
+                decision = dict(decision="Restocked", note="Checked")
+                self.assertEqual(other.post(BACK + "/R1/inspect", json=decision).status_code, 200)
+                self.assertEqual(other.get("/api/billing").json()[0]["pending"][0]["total"], 23600)
+        self.assertFalse(self.bills()["D2"]["pending"])
+
+
 class Forecasts(unittest.TestCase):
+    def test_open_order_estimate_and_overdue_suppression(self):
+        start = date(2026, 1, 1)
+        def purchase(day, n, received):
+            return dict(
+                id=str(n), supplier="Local", due=day + timedelta(days=2),
+                created_at=day.isoformat() + "T05:00:00+00:00",
+                lines=[dict(units=1, received=int(received))],
+                receipts=[dict(
+                    delivered_on=day + timedelta(days=5),
+                    created_at=(day + timedelta(days=5)).isoformat() + "T05:00:00+00:00",
+                )] if received else [],
+            )
+        orders = [purchase(start + timedelta(days=n*6), n, True) for n in range(10)]
+        today = start + timedelta(days=60)
+        orders.append(purchase(today, 10, False))
+        orders.append(purchase(today - timedelta(days=4), 11, False))
+        orders.append(dict(purchase(today, 12, False), supplier="New supplier"))
+        report = suppliers.report(orders, today)
+        by_id = {r["id"]: r for r in report["deliveries"]}
+        self.assertEqual(by_id["10"]["expected"], today + timedelta(days=5))
+        self.assertIsNone(by_id["11"]["expected"])
+        self.assertEqual(by_id["11"]["delay"], 2)
+        self.assertIsNone(by_id["12"]["expected"])
+
+
     def test_forecast_only_beats_promised_date_with_prior_outcomes(self):
         start = date(2026, 1, 1)
         rows = [dict(id=str(i), supplier="Local", opened=start + timedelta(days=i*6),
@@ -168,3 +213,69 @@ class Forecasts(unittest.TestCase):
         for replacement in (dict(known=date(2027, 1, 1)), dict(delay=0)):
             group = [dict(r, **replacement) for r in rows]
             self.assertIsNone(suppliers.schedule_forecasts(group)["Local"]["buffer"])
+
+
+class UpgradeFromV08(unittest.TestCase):
+    def test_snapshot_preserves_invoice_payment_reversal_credit_and_refund(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "backups"
+            original = db.engine_for("sqlite:///" + (Path(tmp) / "previous.db").as_posix())
+            old_tables = [name for name in recovery.ORDER if name != "org_return_checks"]
+            try:
+                with patch.object(db, "MIGRATIONS", db.MIGRATIONS[:10]), patch.object(
+                    recovery, "ORDER", old_tables
+                ):
+                    db.migrate(original)
+                    with db.transaction(original, write=True) as c:
+                        execute = c.exec_driver_sql
+                        execute("INSERT INTO users(login,name) VALUES ('tester','Tester')")
+                        execute("INSERT INTO membership VALUES ('home','tester','owner',1)")
+                        recovery.initialize_key(c)
+                        key = execute("SELECT encoded FROM backup_key").scalar_one()
+                        execute("""INSERT INTO org_catalog(org,sku,name,kind,price,opening)
+                                   VALUES ('home','C1','Chair','Finished',10000,4)""")
+                        execute("""INSERT INTO org_sales VALUES ('home','S','Buyer','C1',2,10000,
+                                   'Dispatched','tester','2026-10-01','tester','2026-10-04','')""")
+                        execute("INSERT INTO org_sale_lines VALUES ('home','S',1,'C1',2,10000)")
+                        execute("""INSERT INTO org_movements VALUES
+                            ('home','D','S','Dispatch','','tester','2026-10-03'),
+                            ('home','R','S','Return','Resellable','tester','2026-10-04')""")
+                        execute("""INSERT INTO org_movement_lines VALUES
+                            ('home','D','S','C1',2), ('home','R','S','C1',1)""")
+                        item = dict(sku="C1", name="Chair", price=10000, units=2, total=20000)
+                        details = json.dumps({"lines": [item]})
+                        execute("""INSERT INTO org_bills VALUES
+                            ('home','I','S','2026-10-03',?,20000,10000,0,0,0,20000,'tester')""", (details,))
+                        execute("""INSERT INTO org_payments VALUES
+                            ('home','P1','I',15000,'Bank','2026-10-03','tester'),
+                            ('home','P2','I',20000,'Bank','2026-10-03','tester')""")
+                        execute("""INSERT INTO org_payment_reversals VALUES
+                            ('home','P1',15000,'2026-10-03','Correction','tester')""")
+                        credit = json.dumps(dict(reason="Resellable", lines=[dict(item, units=1, total=10000)]))
+                        execute("""INSERT INTO org_customer_credits VALUES
+                            ('home','CN','I','R','2026-10-04',?,10000,5000,0,0,0,10000,'tester')""", (credit,))
+                        execute("""INSERT INTO org_refunds VALUES
+                            ('home','RF','I','2026-10-04',10000,'Bank','tester')""")
+                    name = recovery.capture(original, folder)
+            finally:
+                original.dispose()
+            digest = recovery.digest(folder / name)
+            copy = recovery.recover(folder, name, key)
+            restored = db.engine_for("sqlite:///" + copy.as_posix())
+            try:
+                db.migrate(restored)
+                db.migrate(restored)
+                with db.transaction(restored) as c:
+                    scope = service.Scope(c, "home")
+                    bill = office.bills(scope)[0]
+                    self.assertIsNone(bill["dispatch"])
+                    self.assertEqual(bill["balance"], 0)
+                    self.assertEqual(len(bill["payments"]), 2)
+                    self.assertEqual(bill["credits"][0]["id"], "CN")
+                    self.assertEqual(bill["refunds"][0]["id"], "RF")
+                    self.assertEqual(bill["pending"], [])
+                    self.assertEqual(catalog.finished(scope)[0]["available"], 3)
+                    self.assertEqual(office.report(scope, "2026-10")["collections"], 10000)
+                self.assertEqual(recovery.digest(folder / name), digest)
+            finally:
+                restored.dispose()

@@ -284,8 +284,6 @@ function productEditor(data: Workspace, item?: Product): Editor {
   };
 }
 
-const header =
-  "sku,name,kind,unit,category,description,opening,opening_cost_inr,price_inr,minimum";
 type Preview = { count: number; components: number; items: Product[]; destination: string };
 
 function ImportFields({ data }: {data: Workspace}) {
@@ -340,7 +338,10 @@ function ImportFields({ data }: {data: Workspace}) {
       <section className="sale-entry">
         <div><small>Import into</small><strong>{data.user.company}</strong></div>
         <p>Only new products will be added. Your existing catalogue, orders and accounts stay intact.</p>
-        <a className="template" href={"data:text/csv;charset=utf-8,"+encodeURIComponent(header+"\r\n")}
+        {data.user.role==="owner" && data.products.length>0 && <small>
+          To keep your own products separate from training data, create an empty company in Workspace first.
+        </small>}
+        <a className="template" href="/enterpriseos-products.csv"
            download="enterpriseos-products.csv"><Download /> Download blank CSV template</a>
         <details>
           <summary>File formats and required fields</summary>
@@ -556,7 +557,7 @@ export function Products({ data, reload }: Props) {
                         {!!p.adjustment && <small>Net corrections {num(p.adjustment)} {p.unit}</small>}
                         {p.kind === "Finished" && (
                           <small>
-                            Built {num(p.built ?? 0)} · Dispatched{" "}
+                            Built {num(p.built ?? 0)} · Shipped less restocked{" "}
                             {num(p.dispatched ?? 0)}
                           </small>
                         )}
