@@ -143,10 +143,12 @@ export type Sale = {
   invoiced?: boolean;
   id: string;
   customer: string;
-  sku: string;
-  units: number;
-  price?: number;
-  state: "Booked" | "Dispatched" | "Cancelled";
+  lines: { sku: string; units: number; price?: number; sent: number; remaining: number; returned: number }[];
+  moves: {
+    id: string; kind: "Dispatch" | "Return"; reason: string; creator: string;
+    stamp: string; lines: {sku: string; units: number}[];
+  }[];
+  state: "Booked" | "Partial" | "Dispatched" | "Cancelled";
   creator: string;
   created_at: string;
   updated_at: string;

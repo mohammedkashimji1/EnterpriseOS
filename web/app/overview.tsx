@@ -11,9 +11,10 @@ export function Overview({data,go}:{data:Workspace;go:(i:number)=>void}){
   const reserved=jobs.filter(j=>j.state==="Reserved");
   const finished=products.filter(p=>p.kind==="Finished");
   const low=products.filter(isLow).sort((a,b)=>a.available/a.minimum-b.available/b.minimum);
-  const booked=sales.filter(o=>o.state==="Booked");
-  const dispatched=sales.filter(o=>o.state==="Dispatched");
-  const value=(rows:typeof sales)=>money(rows.reduce((n,r)=>n+r.units*(r.price??0),0));
+  const booked=sales.filter(o=>o.state==="Booked" || o.state==="Partial");
+  const dispatched=sales.filter(o=>o.lines.some(l=>l.sent>l.returned));
+  const value=(rows:typeof sales,sent=false)=>money(rows.reduce((n,o)=>
+    n+o.lines.reduce((sum,l)=>sum+(sent?l.sent-l.returned:l.remaining)*(l.price??0),0),0));
   const shopping=can("sell")||can("finance");
   const pipeline=can("dispatch")||shopping;
   const empty=!products.length && can("catalog");
@@ -25,8 +26,8 @@ export function Overview({data,go}:{data:Workspace;go:(i:number)=>void}){
   actions.push([14,"Items at or below minimum",low.length]);
   const tiles:[typeof Boxes,string,string,string,number][]=[];
   if(shopping) tiles.push(
-    [ShoppingBag,"Open sales",value(booked),num(booked.length)+" booked orders",15],
-    [Truck,"Dispatched value",value(dispatched),num(dispatched.length)+" dispatched orders",15]);
+    [ShoppingBag,"Open sales",value(booked),num(booked.length)+" awaiting dispatch",15],
+    [Truck,"Net dispatched",value(dispatched,true),"After customer returns",15]);
   if (costs) tiles.push(
     [Boxes,"Component stock",money(data.component_value??0),"Value on hand",14],
     [Wallet,"Production cost",money(costs.total),num(costs.units)+" units completed",10]);
@@ -60,7 +61,7 @@ export function Overview({data,go}:{data:Workspace;go:(i:number)=>void}){
         {breakdown.map(([k,v])=><div key={k} className="split breakdown"><span><i/>{k}</span><strong>{money(v)}</strong></div>)}
         <small>{costs.pending ? num(costs.pending)+" batches still need labour and overhead." : costs.units?"Includes the latest cost revision for each batch.":"Complete a production order to see its costs here."}</small>
       </section>:<section className="panel padded"><h2>{pipeline?"Recent orders":"Recent builds"}</h2>
-        {pipeline ? sales.slice(0,5).map(o=><div className="split summary-record" key={o.id}><div><strong>{o.id}</strong><small>{o.customer} · {num(o.units)} × {o.sku}</small></div><span>{o.state}</span></div>):
+        {pipeline ? sales.slice(0,5).map(o=><div className="split summary-record" key={o.id}><div><strong>{o.id}</strong><small>{o.customer} · {o.lines.length===1?num(o.lines[0].units)+" × "+o.lines[0].sku:o.lines.length+" products"}</small></div><span>{o.state}</span></div>):
           jobs.slice(0,5).map(j=><div key={j.id} className="split summary-record"><div>{j.id}<small>{j.model}</small></div><span>{j.state}</span></div>)}
         {!(pipeline?sales:jobs).length && <p>There are no records yet.</p>}
       </section>}

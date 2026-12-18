@@ -408,18 +408,26 @@ function Directory({ data, reload }: Props) {
   );
 }
 
-type Bill = {
+type Amounts = {
+  revenue: number; cgst: number; local_tax: number; igst: number; total: number;
+};
+type BilledLine = Amounts & {
+  sku: string; name: string; unit: string; units: number;
+  price: number; hsn: string; rate: number;
+};
+type CreditPreview = Amounts & {
+  movement: string; reason: string; lines: BilledLine[];
+};
+type Credit = CreditPreview & {id: string; dated: string};
+type Bill = Amounts & {
   id: string;
   sale: string;
   dated: string;
-  revenue: number;
-  cost: number;
-  cgst: number;
-  local_tax: number;
-  igst: number;
-  total: number;
   balance: number;
   shipment: string;
+  credits: Credit[];
+  pending: CreditPreview[];
+  refunds: {id:string; amount:number; dated:string; method:string}[];
   payments: { dated: string; amount: number; method: string; id: string;
     reversed_on: string | null; reversed_by: string | null; reversal_reason: string | null;
   }[];
@@ -428,16 +436,10 @@ type Bill = {
     buyer: Contact;
     ship_to: string;
     place: string;
-    hsn: string;
-    rate: number;
     local: boolean;
     local_type: string;
     reverse_charge: boolean;
-    sku: string;
-    name: string;
-    unit: string;
-    units: number;
-    price: number;
+    lines: BilledLine[];
   };
 };
 function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
@@ -445,7 +447,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
     (o) => o.state !== "Cancelled" && !o.invoiced,
   );
   const [id, select] = useState(available[0]?.id ?? ""),
-    [rate, setRate] = useState(""),
+    [rates, setRates] = useState<Record<string,string>>({}),
     [place, setPlace] = useState<string>(),
     [reverse, toggle] = useState(false);
   const sale = available.find((s) => s.id === id);
@@ -454,13 +456,15 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
   );
   const region = place ?? buyer?.region ?? "";
   const local = region.slice(0, 2) === seller.region.slice(0, 2);
-  const base = (sale?.units ?? 0) * (sale?.price ?? 0);
-  const bps = reverse ? 0 : Math.round(Number(rate) * 100);
-  const tax =
-    Number(
-      (BigInt(base) * BigInt(bps || 0) + BigInt(local ? 10000 : 5000)) /
-        BigInt(local ? 20000 : 10000),
-    ) * (local ? 2 : 1);
+  const lines = sale?.lines ?? [];
+  const base = lines.reduce((a,l)=>a+l.units*(l.price??0),0);
+  const tax = lines.reduce((sum,l)=>{
+    const bps=Math.round(Number(rates[l.sku]||0)*100);
+    if(reverse || !Number.isSafeInteger(bps) || bps<0 || bps>10000) return sum;
+    const numerator=BigInt(l.units)*BigInt(l.price??0)*BigInt(bps);
+    const divisor=BigInt(local?20000:10000);
+    return sum+Number((numerator+divisor/BigInt(2))/divisor)*(local?2:1);
+  },0);
   return (
     <>
       <label>
@@ -472,11 +476,12 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
           onChange={(e) => {
             select(e.target.value);
             setPlace(undefined);
+            setRates({});
           }}
         >
           {available.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.id} · {o.customer} · {o.units} × {o.sku}
+              {o.id} · {o.customer} · {o.lines.length} item(s)
             </option>
           ))}
         </select>
@@ -488,26 +493,26 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
           saving.
         </p>
       )}
+      {lines.map(l=><section key={id+"-"+l.sku} className="sale-entry">
+        <div className="split">
+          <strong>{l.sku} · {num(l.units)} × {money(l.price??0)}</strong>
+          <b>{money(l.units*(l.price??0))}</b>
+        </div>
+        <input type="hidden" name="sku" value={l.sku}/>
+        <div className="tax-fields">
+          <label>HSN code
+            <input name="hsn" pattern="[0-9]{4}([0-9]{2}){0,2}" required inputMode="numeric"/>
+          </label>
+          <label>GST rate (%)
+            <input {...amount} max="100" name="rate" value={rates[l.sku]??""}
+              onChange={e=>setRates({...rates,[l.sku]:e.target.value})}/>
+          </label>
+          <label>Verified unit cost (₹)
+            <input {...amount} max="10000000" name="cost"/>
+          </label>
+        </div>
+      </section>)}
       <div className="fields">
-        <label>
-          HSN code
-          <input
-            name="hsn"
-            pattern="[0-9]{4}([0-9]{2}){0,2}"
-            required
-            inputMode="numeric"
-          />
-        </label>
-        <label>
-          GST rate (%)
-          <input
-            {...amount}
-            max="100"
-            name="rate"
-            value={rate}
-            onChange={(e) => setRate(e.target.value)}
-          />
-        </label>
         <label>
           Place of supply
           <input
@@ -518,10 +523,6 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
             value={region}
             onChange={(e) => setPlace(e.target.value)}
           />
-        </label>
-        <label>
-          Verified unit cost (₹)
-          <input {...amount} max="10000000" name="cost" />
         </label>
         <label>
           Local tax
@@ -565,22 +566,28 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
       <small>
         Use the cost per unit from Finished goods or your opening records. Check
         the rate, place and details before saving. Issued records are locked.
-        Ordinary domestic goods only.
+        This covers the full order, including any lines still waiting to ship. Ordinary domestic goods only.
       </small>
     </>
   );
 }
-function PrintBill({ b, close, reverse }: { b: Bill; close: () => void; reverse:(id:string,amount:number)=>void }) {
+function PrintBill({ b, credit, close, reverse }: {
+  b: Bill; credit?: Credit; close: () => void; reverse:(id:string,amount:number)=>void;
+}) {
   const d = b.details;
+  const document = credit ?? b;
+  const items=credit?.lines ?? d.lines;
   return (
-    <Dialog title={"Tax invoice · " + b.id} close={close}>
+    <Dialog title={(credit ? "Credit note · " : "Tax invoice · ") + document.id} close={close}>
       <div className="office stack invoice">
         <div className="split">
-          <strong>{day(b.dated)}</strong>
-          <span>
-            Sales order {b.sale} · {b.shipment}
-          </span>
+          <strong>{day(document.dated)}</strong>
+          <span>Sales order {b.sale} · {b.shipment}</span>
         </div>
+        {credit && <div>
+          <strong>Against {b.id} dated {day(b.dated)}</strong>
+          <p>Return {credit.movement} · {credit.reason}</p>
+        </div>}
         <div className="fields">
           {[d.seller, d.buyer].map((c, i) => (
             <div key={i}>
@@ -603,40 +610,28 @@ function PrintBill({ b, close, reverse }: { b: Bill; close: () => void; reverse:
             {d.reverse_charge ? "Yes" : "No"}
           </small>
         </div>
-        <Table head={["Item", "HSN", "Quantity", "Unit price", "Taxable"]}>
-          <tr>
-            <td className="wrap">
-              {d.name}
-              <small>{d.sku}</small>
-            </td>
-            <td>{d.hsn}</td>
-            <td>
-              {d.units} {d.unit}
-            </td>
-            <td>{money(d.price)}</td>
-            <td>{money(b.revenue)}</td>
-          </tr>
+        <Table head={["Item", "HSN", "Quantity", "Unit price", "Taxable", "GST"]}>
+          {items.map(l=><tr key={l.sku}>
+            <td className="wrap">{l.name}<small>{l.sku}</small></td>
+            <td>{l.hsn}</td>
+            <td>{num(l.units)} {l.unit}</td>
+            <td>{money(l.price)}</td>
+            <td>{money(l.revenue)}</td>
+            <td>{l.rate/100}%<small>{money(l.total-l.revenue)}</small></td>
+          </tr>)}
         </Table>
         <div className="ledger">
-          {d.local ? (
-            <>
-              <div>
-                CGST · {d.rate / 200}%<b>{money(b.cgst)}</b>
-              </div>
-              <div>
-                {d.local_type} · {d.rate / 200}%<b>{money(b.local_tax)}</b>
-              </div>
-            </>
-          ) : (
-            <div>
-              IGST · {d.rate / 100}%<b>{money(b.igst)}</b>
-            </div>
-          )}
-          <div>
-            Invoice total <b>{money(b.total)}</b>
-          </div>
+          <div>Taxable amount<b>{money(document.revenue)}</b></div>
+          {d.local ? <>
+            <div>CGST<b>{money(document.cgst)}</b></div>
+            <div>{d.local_type}<b>{money(document.local_tax)}</b></div>
+          </> : <div>IGST<b>{money(document.igst)}</b></div>}
+          <div>{credit?"Credit total":"Invoice total"}<b>{money(document.total)}</b></div>
         </div>
-        <strong>Balance due {money(b.balance)}</strong>
+        {!credit && <>
+        <strong>{b.balance<0?"Refund due":"Balance due"} {money(Math.abs(b.balance))}</strong>
+        {b.credits.map(c=><small key={c.id}>{day(c.dated)} · Credit {c.id} · {money(c.total)}</small>)}
+        {b.refunds.map(f=><small key={f.id}>{day(f.dated)} · Refund {f.id} · {money(f.amount)}</small>)}
         {b.payments.map((p) => (
           <small key={p.id}>
             {day(p.dated)} · {p.id} · {p.method} · {money(p.amount)}
@@ -645,10 +640,11 @@ function PrintBill({ b, close, reverse }: { b: Bill; close: () => void; reverse:
                 <span className="internal-note"> · @{p.reversed_by} · {p.reversal_reason}</span>
               </>
             ) : (
-              <button className="link" onClick={()=>reverse(p.id,p.amount)}>Reverse payment</button>
+              !b.refunds.length && <button className="link" onClick={()=>reverse(p.id,p.amount)}>Reverse payment</button>
             )}
           </small>
         ))}
+        </>}
         <p className="signature">Authorised signatory ____________________</p>
         <small>
           Local invoice record. Check any applicable e-invoice and filing
@@ -664,23 +660,27 @@ function PrintBill({ b, close, reverse }: { b: Bill; close: () => void; reverse:
 }
 function GstExport({bills,today}:{bills: Bill[];today:string}) {
   const [month,set] = useState(today.slice(0,7));
-  const sales = bills.filter(b => b.dated.startsWith(month+"-"));
+  const sales=bills.flatMap(b=>[
+    {id:b.id,dated:b.dated,source:b,lines:b.details.lines,total:b.total,sign:1},
+    ...b.credits.map(c=>({id:c.id,dated:c.dated,source:b,lines:c.lines,total:c.total,sign:-1}))
+  ]).filter(r=>r.dated.startsWith(month+"-"));
   function download() {
     // Quote fields, including embedded separators. Neutralise spreadsheet formulas.
     const field = (v:string|number) => {
       let s=String(v).replace(/[\r\n\t]/g," ");
-      if (/^[\s\uFEFF]*[=+\-@]/.test(s)) s="'"+s;
+      if (!/^-?\d+(\.\d+)?$/.test(s) && /^[\s\uFEFF]*[=+\-@]/.test(s)) s="'"+s;
       return '"'+s.replaceAll('"','""')+'"';
     };
     const rupees=(n:number)=>(n/100).toFixed(2);
     const rows: (string|number)[][] = [
-      ["Invoice","Date","Seller GSTIN","Customer","Buyer GSTIN","Place of supply","Reverse charge","SKU","Item","HSN","Quantity","Unit","GST rate %","Taxable INR","CGST INR","SGST INR","UTGST INR","IGST INR","Total INR"],
-      ...sales.map(b=>{
-        const d=b.details;
-        return [b.id,b.dated,d.seller.gstin,d.buyer.name,d.buyer.gstin || "Unregistered",d.place,d.reverse_charge?"Yes":"No",d.sku,d.name,d.hsn,d.units,d.unit,d.rate/100,
-          rupees(b.revenue),rupees(b.cgst),rupees(d.local_type==="SGST"?b.local_tax:0),
-          rupees(d.local_type==="UTGST"?b.local_tax:0),rupees(b.igst),rupees(b.total)];
-      })
+      ["Document type","Reference","Date","Original invoice","Seller GSTIN","Customer","Buyer GSTIN","Place of supply","Reverse charge","SKU","Item","HSN","Quantity","Unit","GST rate %","Taxable INR","CGST INR","SGST INR","UTGST INR","IGST INR","Total INR"],
+      ...sales.flatMap(r=>r.lines.map(l=>{
+        const d=r.source.details;
+        const n=r.sign;
+        return [n===1?"Invoice":"Credit note",r.id,r.dated,r.source.id,d.seller.gstin,d.buyer.name,d.buyer.gstin || "Unregistered",d.place,d.reverse_charge?"Yes":"No",l.sku,l.name,l.hsn,l.units*n,l.unit,l.rate/100,
+          rupees(n*l.revenue),rupees(n*l.cgst),rupees(d.local_type==="SGST"?n*l.local_tax:0),
+          rupees(d.local_type==="UTGST"?n*l.local_tax:0),rupees(n*l.igst),rupees(n*l.total)];
+      }))
     ];
     const csv=rows.map(row=>row.map(field).join(",")).join("\r\n");
     const a=document.createElement("a");
@@ -692,8 +692,8 @@ function GstExport({bills,today}:{bills: Bill[];today:string}) {
   return <section className="panel padded split">
     <div>
       <h2>Monthly GST sales register</h2>
-      <p>{sales.length} invoices · {money(sales.reduce((sum,b)=>sum+b.total,0))} including GST</p>
-      <small>Includes all issued invoices for the month. For review before filing.</small>
+      <p>{sales.length} documents · {money(sales.reduce((sum,b)=>sum+b.total*b.sign,0))} net of credits</p>
+      <small>One row per item. Credits reduce sales in the month issued. For review before filing.</small>
     </div>
     <Month month={month} set={set} max={today.slice(0,7)} />
     <button onClick={download} disabled={!sales.length}>Export GST CSV</button>
@@ -703,13 +703,42 @@ function Billing({ data, reload, go }: Props) {
   const { r, loading } = useData<Bill[]>("billing", data);
   const { show, feedback } = useSheet(reload);
   const [selected, pick] = useState<Bill>(),
+    [credit,selectCredit] = useState<Credit>(),
     [unpaid, filter] = useState(false);
   if (!r) return loading;
   const seller = data.contacts.find((c) => c.kind === "Company");
   const ready = data.sales.some((o) => !o.invoiced && o.state !== "Cancelled");
   const rows = r.filter((b) => !unpaid || b.balance > 0);
-  const total = r.reduce((n, b) => n + b.total, 0),
-    due = r.reduce((n, b) => n + b.balance, 0);
+  const total = r.reduce((n,b)=>n+b.total-b.credits.reduce((a,c)=>a+c.total,0),0),
+    due = r.reduce((n,b)=>n+Math.max(0,b.balance),0),
+    owed = r.reduce((n,b)=>n+Math.max(0,-b.balance),0);
+  const pending = r.flatMap(b=>b.pending.map(c=>({b,c})));
+  function view(b:Bill,c?:Credit) {
+    selectCredit(c);
+    pick(b);
+  }
+  function approve(b:Bill,c:CreditPreview) {
+    show({
+      title: "Review credit · "+c.movement,
+      path:"billing/"+encodeURIComponent(b.id)+"/credits",
+      submit:"Issue credit note",
+      body:()=>({movement:c.movement,expected_total:c.total}),
+      fields:<>
+        <div>
+          <h2>{b.details.buyer.name}</h2>
+          <p>{b.id} · {day(b.dated)} · Order {b.sale}</p>
+          <p>Return reason · {c.reason}</p>
+        </div>
+        <div className="ledger">
+          {c.lines.map(l=><div key={l.sku}>{num(l.units)} × {l.sku}<b>{money(l.revenue)}</b></div>)}
+          <div>GST adjustment<b>{money(c.total-c.revenue)}</b></div>
+          <div>Credit total<b>{money(c.total)}</b></div>
+        </div>
+        <strong>{b.balance<c.total?"Refund due":"Balance after credit"} {money(Math.abs(b.balance-c.total))}</strong>
+        <small>Stock was restored when the return was recorded. Issuing this credit is permanent. No money will be sent.</small>
+      </>
+    });
+  }
   function create() {
     if (!seller) return;
     show({
@@ -721,9 +750,12 @@ function Billing({ data, reload, go }: Props) {
         sale: val(f, "sale"),
         seller_version: seller!.version,
         buyer_version: +val(f, "buyer_version"),
-        rate: cents(f, "rate"),
-        unit_cost: cents(f, "cost"),
-        hsn: val(f, "hsn"),
+        lines: f.getAll("sku").map((sku,i)=>({
+          sku:String(sku),
+          rate:Math.round(Number(f.getAll("rate")[i])*100),
+          unit_cost:Math.round(Number(f.getAll("cost")[i])*100),
+          hsn:String(f.getAll("hsn")[i]).trim(),
+        })),
         place: val(f, "place"),
         ship_to: val(f, "ship"),
         local_type: val(f, "local_type") || "SGST",
@@ -732,10 +764,12 @@ function Billing({ data, reload, go }: Props) {
     });
   }
   function pay(b: Bill) {
+    const refund=b.balance<0;
+    const amountDue=Math.abs(b.balance);
     show({
-      title: "Payment · " + b.id,
-      submit: "Save payment",
-      path: "payments",
+      title: (refund?"Refund · ":"Payment · ") + b.id,
+      submit: refund?"Save refund":"Save payment",
+      path: refund?"refunds":"payments",
       body: (f) => ({
         bill: b.id,
         id: orderKey(val(f, "id")),
@@ -745,21 +779,21 @@ function Billing({ data, reload, go }: Props) {
       fields: (
         <>
           <h2>
-            {b.details.buyer.name} · {money(b.balance)} due
+            {b.details.buyer.name} · {money(amountDue)} due
           </h2>
           <label>
-            Payment reference
+            {refund?"Refund reference":"Payment reference"}
             <input name="id" {...code} />
           </label>
           <div className="fields">
             <label>
-              Amount received (₹)
+              {refund?"Amount refunded (₹)":"Amount received (₹)"}
               <input
                 name="amount"
                 {...amount}
                 min=".01"
-                max={b.balance / 100}
-                defaultValue={b.balance / 100}
+                max={amountDue / 100}
+                defaultValue={amountDue / 100}
               />
             </label>
             <label>
@@ -772,7 +806,7 @@ function Billing({ data, reload, go }: Props) {
             </label>
           </div>
           <small>
-            Record a payment already received. No money will be transferred.
+            {refund?"Record money already returned to the customer.":"Record a payment already received."} No money will be transferred.
           </small>
         </>
       ),
@@ -783,8 +817,8 @@ function Billing({ data, reload, go }: Props) {
       {feedback}
       <Summary
         rows={[
-          ["Invoiced", money(total), r.length + " invoices including GST"],
-          ["Received", money(total - due), "Payments recorded"],
+          ["Net invoiced",money(total), "Includes GST after credit notes"],
+          ["Refunds due",money(owed), "Customer balances to settle"],
           [
             "Outstanding",
             money(due),
@@ -792,6 +826,16 @@ function Billing({ data, reload, go }: Props) {
           ],
         ]}
       />
+      {pending.length>0 && <section className="panel padded">
+        <h2>Returns awaiting credit</h2>
+        {pending.map(({b,c})=><div className="split credit-entry" key={c.movement}>
+          <div>
+            <strong>{b.details.buyer.name} · {money(c.total)}</strong>
+            <small>{b.id} · Return {c.movement} · {c.reason}</small>
+          </div>
+          <button onClick={()=>approve(b,c)}>Review credit</button>
+        </div>)}
+      </section>}
       <section className="panel">
         <div className="toolbar">
           <button aria-pressed={unpaid} onClick={() => filter(!unpaid)}>
@@ -830,28 +874,30 @@ function Billing({ data, reload, go }: Props) {
           {rows.map((b) => (
             <tr key={b.id}>
               <td>
-                <button className="link" onClick={() => pick(b)}>
+                <button className="link" onClick={() => view(b)}>
                   {b.id}
                 </button>
                 <small>
                   {b.sale} · {day(b.dated)}
                 </small>
+                {b.credits.map(c=><div key={c.id}>
+                  <button className="link credit-link" onClick={()=>view(b,c)}>{c.id}</button>
+                  <small>Credit · {money(c.total)}</small>
+                </div>)}
               </td>
               <td className="wrap">{b.details.buyer.name}</td>
               <td>{money(b.total)}</td>
-              <td>{money(b.balance)}</td>
+              <td>{money(Math.abs(b.balance))}</td>
               <td>
-                {b.balance === 0
-                  ? "Paid"
-                  : b.balance < b.total
-                    ? "Partial"
-                    : "Unpaid"}
+                {b.balance < 0 ? "Refund due"
+                  : b.balance === 0 ? (b.credits.length ? "Settled" : "Paid")
+                  : b.balance < b.total-b.credits.reduce((a,c)=>a+c.total,0) ? "Partial" : "Unpaid"}
               </td>
               <td>
-                {b.balance > 0 ? (
-                  <button onClick={() => pay(b)}>Record payment</button>
+                {b.balance !== 0 ? (
+                  <button onClick={() => pay(b)}>{b.balance<0?"Record refund":"Record payment"}</button>
                 ) : (
-                  <button onClick={() => pick(b)}>View invoice</button>
+                  <button onClick={() => view(b)}>View invoice</button>
                 )}
               </td>
             </tr>
@@ -859,11 +905,11 @@ function Billing({ data, reload, go }: Props) {
         </Table>
       </section>
       <small>
-        Open an invoice number for its payment history and printable copy.
+        Open an invoice or credit number to print it. Customer returns appear for review once the order is invoiced.
         Amounts reflect saved records only.
       </small>
       <GstExport bills={r} today={data.today} />
-      {selected && <PrintBill b={selected} close={() => pick(undefined)}
+      {selected && <PrintBill b={selected} credit={credit} close={() => pick(undefined)}
         reverse={(id, amount)=>{
           pick(undefined);
           show({
@@ -1205,6 +1251,8 @@ type Statement = {
   tax: number;
   collections: number;
   reversals: number;
+  credits: number;
+  refunds: number;
   items: {
     id: string;
     dated: string;
@@ -1219,7 +1267,8 @@ function Profit({ data, reload }: Props) {
   const { show, feedback } = useSheet(reload);
   if (!r) return loading;
   const lines: [string, number][] = [
-    ["Invoiced sales excluding GST", r.sales],
+    ["Invoiced sales excluding GST", r.sales+r.credits],
+    ["Customer credit notes", -r.credits],
     ["Cost of sales", -r.cost],
     ["Gross profit", r.gross],
     ["Operating expenses", -r.expenses],
@@ -1307,7 +1356,7 @@ function Profit({ data, reload }: Props) {
       </div>
       <Summary
         rows={[
-          ["Invoiced sales", money(r.sales), "Before GST"],
+          ["Net sales", money(r.sales), "After credits, before GST"],
           ["Gross profit", money(r.gross), "Sales less cost of sales"],
           [
             r.net < 0 ? "Operating loss" : "Operating profit",
@@ -1333,15 +1382,19 @@ function Profit({ data, reload }: Props) {
             <b>{money(r.reversals)}</b>
           </div>
           <div className="account-line">
+            <span>Customer refunds</span>
+            <b>{money(r.refunds)}</b>
+          </div>
+          <div className="account-line">
             <span>Net collections</span>
             <b>{money(r.collections)}</b>
           </div>
           <div className="account-line">
-            <span>GST charged</span>
+            <span>Net GST charged</span>
             <b>{money(r.tax)}</b>
           </div>
           <p>
-            Revenue and cost use the invoice month. Payments use the date
+            Sales and cost use the invoice month. Credits reduce both in the month issued. Payments and refunds use the date
             recorded. Payroll uses the finalised pay period. Uninvoiced
             shipments and unfinished payroll are excluded.
           </p>

@@ -130,7 +130,7 @@ const views = [
   [
     "Sales orders",
     ShoppingBag,
-    "Book finished products for customers and track dispatches.",
+    "Reserve finished products, dispatch orders in stages and record returns.",
   ],
   [
     "Contacts",
@@ -770,7 +770,7 @@ function Dashboard({ user }: { user: User }) {
                     : view === 15 && user.role === "sales"
                       ? "Book available stock and track your own orders."
                       : view === 15 && !can("sell")
-                        ? "Review customer orders and dispatch status."
+                        ? "Check quantities, confirm shipments and receive customer returns."
                         : view === 2 && !finance
                           ? "Track received stock and incoming parts."
                           : view === 10 && !finance

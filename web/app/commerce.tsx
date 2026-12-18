@@ -613,291 +613,191 @@ export function Products({ data, reload }: Props) {
   );
 }
 
-function SaleFields({
-  products,
-  data,
-}: {
-  products: Product[];
-  data: Workspace;
-}) {
-  const [sku, pick] = useState(
-      products.find((p) => p.available > 0)?.sku || "",
-    ),
-    [units, set] = useState("1");
-  const item = products.find((p) => p.sku === sku);
+function SaleFields({ products, data }: { products: Product[]; data: Workspace }) {
+  const stock = products.filter(p => p.available > 0);
+  const [lines, set] = useState([{sku: stock[0]?.sku ?? "", units: "1"}]);
+  const next = stock.find(p => !lines.some(l => l.sku === p.sku));
+  const selected = lines.map(l => stock.find(p => p.sku === l.sku)!);
+  const total = lines.reduce((a,l,i) => a + Number(l.units) * (selected[i]?.price ?? 0), 0);
   return (
     <>
       <div className="fields">
-        <label>
-          Sales order number
-          <input {...code} name="id" placeholder="SO-1001" />
-        </label>
-        <label>
-          Customer name
+        <label>Sales order number<input {...code} name="id" placeholder="SO-1001" /></label>
+        <label>Customer name
           <input name="customer" list="buyers" required maxLength={80} />
           <datalist id="buyers">
-            {data.contacts
-              .filter((c) => c.kind === "Customer")
-              .map((c) => (
-                <option key={c.name} value={c.name} />
-              ))}
+            {data.contacts.filter(c=>c.kind==="Customer").map(c=><option key={c.name} value={c.name} />)}
           </datalist>
         </label>
       </div>
-      <label>
-        Finished product
-        <select
-          name="sku"
-          required
-          value={sku}
-          onChange={(e) => pick(e.target.value)}
-        >
-          {products.map((p) => (
-            <option key={p.sku} disabled={!p.available} value={p.sku}>
-              {p.name} · {p.sku} · {num(p.available)} {p.unit} available
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Order quantity
-        <input
-          {...numberField}
-          name="units"
-          min={1}
-          max={Math.min(1000000, item?.available ?? 0)}
-          value={units}
-          onChange={(e) => set(e.target.value)}
-        />
-      </label>
-      <input type="hidden" name="price" value={item?.price ?? 0} />
+      {lines.map((line,i) => {
+        const item=selected[i];
+        return <section className="sale-entry" key={i}>
+          <div className="split">
+            <strong>Item {i+1}</strong>
+            {lines.length>1 && <button type="button" className="link" onClick={()=>set(lines.filter((_,j)=>i!==j))}>Remove</button>}
+          </div>
+          <div className="sale-fields">
+            <label>Finished product
+              <select name="sku" required value={line.sku}
+                onChange={e=>set(lines.map((v,j)=>j===i?{sku:e.target.value,units:"1"}:v))}>
+                {stock.map(p=><option key={p.sku} value={p.sku}
+                  disabled={lines.some((l,j)=>j!==i && l.sku===p.sku)}>{p.name} · {p.sku}</option>)}
+              </select>
+            </label>
+            <label>Order quantity
+              <input {...numberField} name="units" min={1} max={Math.min(1000000,item.available)}
+                value={line.units} onChange={e=>set(lines.map((v,j)=>j===i?{...v,units:e.target.value}:v))} />
+            </label>
+          </div>
+          <input type="hidden" name="price" value={item.price} />
+          <div className="split">
+            <small>{num(item.available)} {item.unit} available · {money(item.price ?? 0)} each</small>
+            <b>{money(Number(line.units)*(item.price??0))}</b>
+          </div>
+        </section>;
+      })}
+      {next && lines.length<20 &&
+        <button type="button" onClick={()=>set([...lines,{sku:next.sku,units:"1"}])}><Plus /> Add product line</button>}
       <div className="ledger">
-        <div>
-          Price per unit<b>{money(item?.price ?? 0)}</b>
-        </div>
-        <div>
-          Order value before tax
-          <b>{money((item?.price ?? 0) * Number(units))}</b>
-        </div>
+        <div>Order value before tax<b>{money(total)}</b></div>
       </div>
-      <small>
-        Booking reserves these units immediately. Stock leaves the company when
-        dispatch is confirmed.
-      </small>
-      <footer>
-        <button className="primary">Book order</button>
-      </footer>
+      <small>Booking reserves every line together. Dispatch reduces stock when you ship.</small>
+      <footer><button className="primary">Book order</button></footer>
     </>
   );
 }
 
-function closeOrder(o: Sale, dispatch: boolean): Editor {
-  const action = dispatch ? "dispatch" : "cancel";
+function MoveFields({o,returns}:{o:Sale;returns:boolean}) {
+  const max = o.lines.map(l=>returns?l.sent-l.returned:l.remaining);
+  const [qty,set] = useState(max.map(n=>returns?"0":String(n)));
+  const [ref]=useState(()=>(returns?"RET-":"DSP-")+crypto.randomUUID().slice(0,8).toUpperCase());
+  const total=qty.reduce((sum,x)=>sum+Number(x),0);
+  return <>
+    <div><h2>{o.customer}</h2>
+      <p>{returns?"Record only resellable goods received back from this customer. Finance issues credits separately.":"Enter the quantities leaving stock now. Set a line to zero to ship it later."}</p>
+    </div>
+    <label>{returns?"Return reference":"Dispatch reference"}
+      <input name="ref" {...code} defaultValue={ref} />
+    </label>
+    {o.lines.map((l,i)=>max[i]>0 && <div className="sale-fields sale-entry" key={l.sku}>
+      <div><strong>{l.sku}</strong>
+        <small>{num(max[i])} {returns?"eligible for return":"waiting to ship"}</small>
+      </div>
+      <label>{returns?"Return":"Dispatch"} {l.sku}
+        <input {...numberField} name={"qty-"+i} max={max[i]} value={qty[i]}
+          onChange={e=>set(qty.map((x,j)=>j===i?e.target.value:x))} />
+      </label>
+    </div>)}
+    {returns && <label>Return reason<input name="reason" maxLength={80} required /></label>}
+    <footer>
+      <span>{num(total)} units</span>
+      <button className="primary" disabled={total<=0}>{returns?"Confirm return":"Confirm dispatch"}</button>
+    </footer>
+  </>;
+}
+
+function movement(o:Sale,returns=false):Editor {
   return {
-    title: (dispatch ? "Dispatch " : "Cancel ") + o.id,
-    path: "sales/" + o.id + "/" + action,
-    message: o.id + (dispatch ? " dispatched" : " cancelled"),
-    payload: (f) => (dispatch ? {} : { reason: str(f, "reason") }),
-    body: (
-      <>
-        <div>
-          <h2>{o.customer}</h2>
-          <p>
-            {o.id} · {num(o.units)} × {o.sku}
-          </p>
-        </div>
-        {dispatch ? (
-          <p>
-            Confirm only after shipment. This permanently deducts the reserved
-            units from stock.
-          </p>
-        ) : (
-          <label>
-            Cancellation reason
-            <input required maxLength={80} name="reason" />
-            <small>The units will become available again.</small>
-          </label>
-        )}
-        <footer>
-          <button className="primary">
-            {dispatch ? "Confirm dispatch" : "Confirm cancellation"}
-          </button>
-        </footer>
-      </>
-    ),
+    title:(returns?"Customer return · ":"Dispatch · ")+o.id,
+    path:"sales/"+o.id+(returns?"/returns":"/dispatch"),
+    message: o.id + (returns?" · Returned units added to stock":" · Dispatch recorded"),
+    body:<MoveFields o={o} returns={returns} />,
+    payload:f=>({
+      id:orderKey(str(f,"ref")),
+      expected_moves:o.moves.length,
+      lines:o.lines.map((l,i)=>({sku:l.sku,units:Number(str(f,"qty-"+i))})).filter(l=>l.units>0),
+      ...(returns?{reason:str(f,"reason")}:{})
+    })
   };
 }
 
-export function Sales({
-  data,
-  reload,
-  go,
-}: Props & { go: (view: number) => void }) {
-  const { open, dialog, notice } = useEditor(reload);
-  const [q, set] = useState(""),
-    [state, filter] = useState("All orders");
-  const products = data.products.filter((p) => p.kind === "Finished");
-  const can = (s: string) => data.user.permissions.includes(s);
-  const available = products.some((p) => p.available > 0);
-  const rows = data.sales.filter(
-    (o) =>
-      (state === "All orders" || state === o.state) &&
-      matches(q, o.id, o.customer, o.sku, o.creator),
-  );
-  const prices = can("sell") || can("finance");
-  return (
-    <div className="stack commerce">
-      {notice}
-      {can("sell") && !available && (
-        <div className="panel padded">
-          <h2>No finished stock available</h2>
-          <p>
-            {can("catalog")
-              ? "Add a finished product with opening stock or match its name to a completed production model."
-              : "Ask your manager to add stock or complete a build."}
-          </p>
-          <button className="link" onClick={() => go(14)}>
-            View products <ArrowRight />
-          </button>
-        </div>
-      )}
-      <section className="panel">
-        <div className="toolbar">
-          <SearchBox
-            value={q}
-            set={set}
-            hint="Search orders, customers or SKUs"
-          />
-          <select
-            aria-label="Order state"
-            value={state}
-            onChange={(e) => filter(e.target.value)}
-          >
-            {["All orders", "Booked", "Dispatched", "Cancelled"].map((v) => (
-              <option key={v}>{v}</option>
-            ))}
-          </select>
-          {can("sell") && (
-            <button
-              className="primary"
-              disabled={!available}
-              onClick={() =>
-                open({
-                  title: "New sales order",
-                  path: "sales",
-                  message: "Order booked and stock reserved",
-                  body: <SaleFields products={products} data={data} />,
-                  payload: (f) => ({
-                    id: orderKey(str(f, "id")),
-                    sku: str(f, "sku"),
-                    customer: str(f, "customer"),
-                    units: +str(f, "units"),
-                    price: +str(f, "price"),
-                  }),
-                })
-              }
-            >
-              <Plus /> New sales order
-            </button>
-          )}
-        </div>
-        {rows.length ? (
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Order</th>
-                  <th>Customer</th>
-                  <th>Product</th>
-                  {prices && <th>Order value</th>}
-                  <th>Status</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((o) => (
-                  <tr key={o.id}>
-                    <td>
-                      {o.id}
-                      <small>{day(o.created_at)}</small>
-                    </td>
-                    <td className="wrap">
-                      {o.customer}
-                      <small>By {o.creator}</small>
-                    </td>
-                    <td>
-                      {num(o.units)} × {o.sku}
-                      <small>
-                        {products.find((p) => p.sku === o.sku)?.name}
-                      </small>
-                    </td>
-                    {prices && (
-                      <td>
-                        {money(o.units * (o.price ?? 0))}
-                        <small>{money(o.price ?? 0)} each</small>
-                      </td>
-                    )}
-                    <td className="wrap">
-                      <span
-                        className={
-                          "tag " +
-                          (o.state === "Booked"
-                            ? "Ready"
-                            : o.state === "Dispatched"
-                              ? "Approved"
-                              : "Awaiting")
-                        }
-                      >
-                        <i />
-                        {o.state}
-                      </span>
-                      <small>{o.note}</small>
-                    </td>
-                    <td>
-                      {o.state === "Booked" ? (
-                        <div className="actions">
-                          {can("dispatch") && (
-                            <button onClick={() => open(closeOrder(o, true))}>
-                              Dispatch
-                            </button>
-                          )}
-                          {can("sell") && !o.invoiced && (
-                            <button onClick={() => open(closeOrder(o, false))}>
-                              Cancel
-                            </button>
-                          )}
-                          {o.invoiced ? (
-                            <small>Invoiced</small>
-                          ) : (
-                            !can("sell") && !can("dispatch") && "—"
-                          )}
-                        </div>
-                      ) : (
-                        <small>
-                          {o.updated_by} · {day(o.updated_at)}
-                        </small>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="empty">
-            {data.sales.length ? "No matching orders." : "No sales orders yet."}
-          </div>
-        )}
-        <div className="foot">
-          {rows.length} orders
-          <span>
-            {prices
-              ? "INR · Excludes tax and freight"
-              : "Dispatch confirmed shipments only"}
-          </span>
-        </div>
-      </section>
-      {dialog}
-    </div>
-  );
+function cancelOrder(o:Sale):Editor {
+  return {
+    title:"Cancel "+o.id,
+    path:"sales/"+o.id+"/cancel",
+    message:o.id+" cancelled",
+    payload:f=>({reason:str(f,"reason")}),
+    body:<>
+      <p>Release all units reserved for {o.customer} on {o.id}.</p>
+      <label>Cancellation reason<input required maxLength={80} name="reason" /></label>
+      <footer><button className="primary">Confirm cancellation</button></footer>
+    </>
+  };
+}
+
+export function Sales({data,reload,go}:Props & {go:(view:number)=>void}) {
+  const {open,dialog,notice}=useEditor(reload);
+  const [q,set]=useState(""),[state,filter]=useState("All orders");
+  const products=data.products.filter(p=>p.kind==="Finished");
+  const can=(s:string)=>data.user.permissions.includes(s);
+  const available=products.some(p=>p.available>0);
+  const prices=can("sell")||can("finance");
+  const rows=data.sales.filter(o=>
+    (state==="All orders" || (state==="With returns"?o.lines.some(l=>l.returned>0):o.state===state)) &&
+    matches(q,o.id,o.customer,o.creator,...o.lines.map(l=>l.sku),...o.moves.map(m=>m.id)));
+  return <div className="stack commerce">
+    {notice}
+    {can("sell") && !available && <section className="panel padded">
+      <h2>No finished stock available</h2>
+      <p>{can("catalog")?"Add a finished product with opening stock or match it to a completed model.":"Ask your manager to add stock or complete a build."}</p>
+      <button className="link" onClick={()=>go(14)}>View products <ArrowRight /></button>
+    </section>}
+    <section className="panel">
+      <div className="toolbar">
+        <SearchBox value={q} set={set} hint="Search orders, customers or SKUs" />
+        <select aria-label="Order state" value={state} onChange={e=>filter(e.target.value)}>
+          {["All orders","Booked","Partial","Dispatched","With returns","Cancelled"].map(v=><option key={v}>{v}</option>)}
+        </select>
+        {can("sell") && <button className="primary" disabled={!available} onClick={()=>open({
+          title:"New sales order",path:"sales",message:"Order booked and stock reserved",
+          body:<SaleFields products={products} data={data} />,
+          payload:f=>({
+            id:orderKey(str(f,"id")),customer:str(f,"customer"),
+            lines:f.getAll("sku").map((v,i)=>({
+              sku:String(v),units:Number(f.getAll("units")[i]),price:Number(f.getAll("price")[i])
+            }))
+          })
+        })}><Plus /> New sales order</button>}
+      </div>
+      {rows.length?<div className="scroll"><table>
+        <thead><tr>
+          <th>Order</th><th>Customer</th><th>Products</th>
+          {prices && <th>Order value</th>}<th>Status</th><th>Action</th>
+        </tr></thead>
+        <tbody>{rows.map(o=><tr key={o.id}>
+          <td className="wrap"><strong>{o.id}</strong><small>{day(o.created_at)}</small>
+            {o.moves.length>0 && <details className="move-log">
+              <summary>History ({o.moves.length})</summary>
+              {o.moves.map(m=><div key={m.id}><strong>{m.kind} · {m.id}</strong>
+                <small>{m.lines.map(l=>num(l.units)+" × "+l.sku).join(", ")}</small>
+                <small>{day(m.stamp)} · {m.creator}</small>{m.reason && <small>{m.reason}</small>}
+              </div>)}
+            </details>}
+          </td>
+          <td className="wrap">{o.customer}<small>By {o.creator}</small></td>
+          <td className="wrap">{o.lines.map(l=><div className="sale-item" key={l.sku}>
+            <strong>{num(l.units)} × {l.sku}</strong>
+            <small>{products.find(p=>p.sku===l.sku)?.name}{prices && " · "+money(l.price??0)+" each"}</small>
+            {o.state!=="Cancelled" && <small>{num(l.sent)} sent · {num(l.remaining)} open{l.returned>0?" · "+num(l.returned)+" returned":""}</small>}
+          </div>)}</td>
+          {prices && <td>{money(o.lines.reduce((a,l)=>a+l.units*(l.price??0),0))}</td>}
+          <td className="wrap">
+            <span className={"tag "+(o.state==="Booked"?"Ready":o.state==="Dispatched"?"Approved":"Awaiting")}><i />{o.state}</span>
+            {o.invoiced && <small>Invoiced</small>}
+            {o.lines.some(l=>l.returned>0) && <small>Goods returned</small>}
+            <small>{o.note}</small>
+          </td>
+          <td><div className="actions">
+            {can("dispatch") && o.lines.some(l=>l.remaining>0) && <button onClick={()=>open(movement(o))}>Dispatch</button>}
+            {can("dispatch") && o.lines.some(l=>l.sent>l.returned) && <button onClick={()=>open(movement(o,true))}>Record return</button>}
+            {can("sell") && !o.invoiced && o.state==="Booked" && <button onClick={()=>open(cancelOrder(o))}>Cancel</button>}
+            {can("finance") && o.state!=="Cancelled" && <button className="link" onClick={()=>go(17)}>Billing</button>}
+          </div></td>
+        </tr>)}</tbody>
+      </table></div>:<div className="empty">{data.sales.length?"No matching orders.":"No sales orders yet."}</div>}
+      <div className="foot">{rows.length} orders<span>{prices?"Original amounts before GST":"Confirm physical movements only"}</span></div>
+    </section>
+    {dialog}
+  </div>;
 }
