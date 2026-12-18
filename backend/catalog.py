@@ -9,6 +9,7 @@ from fastapi import Request
 from pydantic import Field, StringConstraints, ValidationError, model_validator
 
 from . import access, fulfilment, production, valuation
+from .product_import import canonical_csv
 from .contracts import Code, Confirm, Model, Name, Priced, Reversal
 from .service import Conflict, Missing, rows, run
 
@@ -65,7 +66,7 @@ FINISHED = """SELECT c.sku,c.name,c.unit,c.price,c.minimum,c.category,c.descript
         AND b.model=c.name AND b.state='Completed'),0) AS built,
     COALESCE((SELECT SUM(a.units-a.sent) FROM sale_progress a WHERE a.org=c.org
         AND a.sku=c.sku AND a.state='Booked'),0) AS booked,
-    COALESCE((SELECT SUM(a.sent-a.returned) FROM sale_progress a WHERE a.org=c.org
+    COALESCE((SELECT SUM(a.sent-a.restocked) FROM sale_progress a WHERE a.org=c.org
         AND a.sku=c.sku AND a.state<>'Cancelled'),0) AS dispatched
     FROM org_catalog c WHERE c.org=:org AND c.kind='Finished'"""
 
@@ -178,7 +179,9 @@ def save_product(s, u, doc):
 
 
 class ImportFile(Model):
-    content: str = Field(min_length=1, max_length=500_000)
+    content: str = Field(min_length=1, max_length=6_666_668)
+    source: Literal["csv", "json", "sqlite"] = "csv"
+    destination: str | None = None
     preview: bool = Field(strict=True)
 
 
@@ -258,7 +261,9 @@ def install(api):
     @api.post("/api/products/import", tags=["Catalogue"])
     def import_file(doc: ImportFile, request: Request):
         with access.authorized(request, "catalog", not doc.preview) as (s, u):
-            items = parse_file(doc.content)
+            if doc.destination is not None and doc.destination != s.org:
+                raise Conflict("Company changed. Reopen the import and confirm the destination.")
+            items = parse_file(canonical_csv(doc.content, doc.source))
             if not doc.preview:
                 production.lock(s)
             existing = rows(s, "SELECT sku,kind,name FROM org_catalog WHERE org=:org")
@@ -282,6 +287,8 @@ def install(api):
                 "count": len(items),
                 "components": sum(p.kind == "Component" for p in items),
                 "sample": [p.model_dump() for p in items[:5]],
+                "items": [p.model_dump() for p in items] if doc.preview else [],
+                "destination": s.org,
             }
 
     @api.post("/api/products", tags=["Catalogue"], status_code=201)
@@ -316,3 +323,8 @@ def install(api):
     def customer_return(sid: Code, doc: fulfilment.CustomerReturn, request: Request):
         with access.authorized(request, "dispatch", True) as (s, u):
             return fulfilment.record(s, u, sid, "Return", doc)
+
+    @api.post("/api/sales/{sid}/returns/{movement}/inspect", tags=["Sales"])
+    def inspection(sid: Code, movement: Code, doc: fulfilment.Decision, request: Request):
+        with access.authorized(request, "dispatch", True) as (s, u):
+            return fulfilment.inspect_return(s, u, sid, movement, doc)

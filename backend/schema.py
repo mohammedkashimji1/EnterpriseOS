@@ -342,3 +342,62 @@ FULFILMENT = [
        PRIMARY KEY(org,id), FOREIGN KEY(org,bill) REFERENCES org_bills(org,id),
        FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
 ]
+
+
+# Migration 11. SQLite cannot drop a unique constraint in place. Rebuild the
+# invoice and its dependants together under the migration transaction. Keep
+# the v10 declarations intact so restores pass through the original layout.
+_BILL_TABLES = ("org_bills", "org_payments", "org_payment_reversals",
+                "org_customer_credits", "org_refunds")
+
+
+def delivery_schema():
+    definitions = OFFICE + FINANCE + FULFILMENT
+    sql = []
+    for table in _BILL_TABLES:
+        create = next(x for x in definitions if x.startswith("CREATE TABLE " + table))
+        for name in _BILL_TABLES:
+            create = create.replace(name, name + "_v11")
+        extra = ""
+        if table == "org_bills":
+            create = create.replace(
+                "PRIMARY KEY(org,id), UNIQUE(org,sale),",
+                """dispatch TEXT, PRIMARY KEY(org,id), UNIQUE(org,dispatch),
+                FOREIGN KEY(org,dispatch,sale) REFERENCES org_movements(org,id,sale),""",
+            )
+            extra = ", NULL"
+        sql.extend([create, f"INSERT INTO {table}_v11 SELECT *{extra} FROM {table}"])
+    sql.extend(f"DROP TABLE {name}" for name in reversed(_BILL_TABLES))
+    sql.extend(f"ALTER TABLE {name}_v11 RENAME TO {name}" for name in _BILL_TABLES)
+    return sql
+
+
+DELIVERIES = delivery_schema() + [
+    "CREATE UNIQUE INDEX full_order_bill ON org_bills(org,sale) WHERE dispatch IS NULL",
+    "CREATE INDEX bills_for_order ON org_bills(org,sale)",
+    """CREATE TABLE org_return_checks(
+        org TEXT NOT NULL, movement TEXT NOT NULL, sale TEXT NOT NULL, dispatch TEXT,
+        decision TEXT NOT NULL CHECK(decision IN ('Pending','Restocked','Damaged')),
+        inspector TEXT, stamp TEXT, note TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(org,movement),
+        FOREIGN KEY(org,movement,sale) REFERENCES org_movements(org,id,sale),
+        FOREIGN KEY(org,dispatch,sale) REFERENCES org_movements(org,id,sale),
+        FOREIGN KEY(org,inspector) REFERENCES membership(org,login))""",
+    "DROP VIEW sale_progress",
+    """CREATE VIEW sale_progress AS
+       SELECT l.org,l.sale,l.position,l.sku,l.units,l.price,s.state,s.creator,
+              COALESCE(x.sent,0) AS sent,COALESCE(x.returned,0) AS returned,
+              COALESCE(x.restocked,0) AS restocked
+       FROM org_sale_lines l JOIN org_sales s ON s.org=l.org AND s.id=l.sale
+       LEFT JOIN (
+           SELECT i.org,i.sale,i.sku,
+             SUM(CASE WHEN m.kind='Dispatch' THEN i.units ELSE 0 END) AS sent,
+             SUM(CASE WHEN m.kind='Return' THEN i.units ELSE 0 END) AS returned,
+             SUM(CASE WHEN m.kind='Return' AND COALESCE(c.decision,'Restocked')='Restocked'
+                 THEN i.units ELSE 0 END) AS restocked
+           FROM org_movement_lines i JOIN org_movements m
+             ON m.org=i.org AND m.id=i.movement
+           LEFT JOIN org_return_checks c ON c.org=m.org AND c.movement=m.id
+           GROUP BY i.org,i.sale,i.sku
+       ) x ON x.org=l.org AND x.sale=l.sale AND x.sku=l.sku""",
+]

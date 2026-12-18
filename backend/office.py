@@ -53,6 +53,7 @@ class Contact(Model):
 
 
 class BillingTerms(Model):
+    dispatch: Name | None = None
     sale: Code
     place: Region
     ship_to: Address = ""
@@ -181,7 +182,7 @@ def save_contact(s, u, doc):
 def bills(s):
     data = rows(
         s,
-        """SELECT b.id,b.sale,b.dated,b.details,b.revenue,b.cost,b.cgst,b.local_tax,
+        """SELECT b.id,b.sale,b.dispatch,b.dated,b.details,b.revenue,b.cost,b.cgst,b.local_tax,
           b.igst,b.total,b.creator,CASE WHEN a.state='Booked' AND EXISTS (SELECT 1 FROM org_movements m WHERE m.org=a.org AND m.sale=a.id) THEN 'Partial' ELSE a.state END AS shipment FROM org_bills b
           JOIN org_sales a ON a.org=b.org AND a.id=b.sale
           WHERE b.org=:org ORDER BY b.dated DESC,b.id DESC""",
@@ -219,13 +220,17 @@ def invoice(s, u, doc):
     )
     if not sale:
         raise Missing("Sales order not found.")
-    if (
-        sale["state"] == "Cancelled"
-        or run(
-            s, "SELECT 1 FROM org_bills WHERE org=:org AND sale=:id", id=doc.sale
-        ).first()
-    ):
-        raise Conflict("Choose a non-cancelled order without an invoice.")
+    if sale["state"] == "Cancelled" or "\x00" in (doc.dispatch or ""):
+        raise Conflict("Select an active order and valid dispatch.")
+    existing = rows(s, "SELECT dispatch FROM org_bills WHERE org=:org AND sale=:id", id=doc.sale)
+    if any(not doc.dispatch or not row["dispatch"] or row["dispatch"] == doc.dispatch for row in existing):
+        raise Conflict("This order or dispatch has already been invoiced.")
+    if doc.dispatch and run(
+        s, """SELECT 1 FROM org_movements m LEFT JOIN org_return_checks c
+              ON m.org=c.org AND m.id=c.movement WHERE m.org=:org AND m.sale=:sale
+              AND m.kind='Return' AND c.dispatch IS NULL""", sale=doc.sale,
+    ).first():
+        raise Conflict("Older unallocated returns require one invoice for the entire order.")
 
     def party(kind, version, name=None):
         row = (
@@ -259,8 +264,19 @@ def invoice(s, u, doc):
         WHERE l.org=:org AND l.sale=:sale ORDER BY l.position""",
         sale=doc.sale,
     )
+    if doc.dispatch:
+        sent = rows(
+            s, """SELECT l.sku,l.units FROM org_movement_lines l JOIN org_movements m
+                  ON l.org=m.org AND l.movement=m.id
+                  WHERE m.org=:org AND m.sale=:sale AND m.id=:dispatch AND m.kind='Dispatch'""",
+            sale=doc.sale, dispatch=doc.dispatch,
+        )
+        quantities = {r["sku"]: r["units"] for r in sent}
+        products = [dict(p, units=quantities[p["sku"]]) for p in products if p["sku"] in quantities]
+        if not products:
+            raise Conflict("Choose a dispatch on this order.")
     if isinstance(doc, Bill):
-        terms = {sale["sku"]: doc}
+        terms = {products[0]["sku"]: doc}
         supplied = 1
     else:
         terms = {t.sku: t for t in doc.lines}
@@ -316,7 +332,8 @@ def invoice(s, u, doc):
     run(
         s,
         """INSERT INTO org_bills VALUES(:org,:id,:sale,:dated,:details,:revenue,:cost,:cgst,
-        :local_tax,:igst,:total,:creator)""",
+        :local_tax,:igst,:total,:creator,:dispatch)""",
+        dispatch=doc.dispatch,
         id=bid,
         sale=doc.sale,
         dated=dated,

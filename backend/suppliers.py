@@ -1,7 +1,8 @@
 """Local delivery analytics. Dates use the business calendar in India."""
 
-from collections import Counter
-from datetime import date
+from collections import Counter, defaultdict, deque
+from datetime import date, timedelta
+from statistics import median_low
 
 from .service import business_day
 
@@ -75,6 +76,35 @@ def evaluate(history):
     )
 
 
+def schedule_forecasts(history):
+    """Backtest the rolling median delay separately for each supplier."""
+    by_supplier = defaultdict(list)
+    for item in history:
+        by_supplier[item["supplier"]].append(item)
+    results = {}
+    for name, group in by_supplier.items():
+        ordered = sorted(group, key=lambda x: (x["known"], x["id"]))
+        window = deque(maxlen=30)
+        cursor = checks = error = baseline = 0
+        for item in sorted(group, key=lambda x: x["opened"]):
+            while cursor < len(ordered) and ordered[cursor]["known"] < item["opened"]:
+                window.append(ordered[cursor]["delay"])
+                cursor += 1
+            if len(window) >= 5:
+                checks += 1
+                error += abs(median_low(window) - item["delay"])
+                baseline += item["delay"]
+        recent = [item["delay"] for item in ordered[-30:]]
+        enabled = checks >= 5 and error < baseline
+        results[name] = dict(
+            samples=len(recent), checks=checks,
+            error_days=round(error / checks, 2) if checks else None,
+            promised_error=round(baseline / checks, 2) if checks else None,
+            buffer=median_low(recent) if enabled else None,
+        )
+    return results
+
+
 def report(orders, today=None):
     today = today or business_day()
     history = []
@@ -102,6 +132,7 @@ def report(orders, today=None):
             estimated=False,
             delay=None,
             risk=None,
+            expected=None,
         )
         deliveries.append(item)
         if pending:
@@ -124,16 +155,25 @@ def report(orders, today=None):
         stats["on_time"] += int(delivered <= due)
         stats["late_days"] += item["delay"]
         if not item["estimated"] and days >= 0:
-            known = max(business_day(r["created_at"]) for r in receipts)
+            known = max(delivered, max(business_day(r["created_at"]) for r in receipts))
             if known <= today:
                 history.append(dict(item, known=known, late=delivered > due))
+    schedule = schedule_forecasts(history)
+    for name, stats in suppliers.items():
+        stats["forecast"] = schedule.get(name)
     evaluation = evaluate(history)
     model = DelayModel()
     for record in history:
         model.fit_one(record)
     for item in deliveries:
-        if evaluation["enabled"] and item["pending"] and not item["delay"]:
-            item["risk"] = model.predict(item)
+        if item["pending"] and not item["delay"] and item["opened"] <= today:
+            if evaluation["enabled"]:
+                item["risk"] = model.predict(item)
+            forecast = schedule.get(item["supplier"])
+            if forecast and forecast["buffer"] is not None:
+                days = forecast["buffer"]
+                if days <= (date.max - item["due"]).days:
+                    item["expected"] = item["due"] + timedelta(days=days)
     return dict(
         today=today,
         model=evaluation,

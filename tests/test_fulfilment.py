@@ -251,7 +251,7 @@ class FulfilmentTests(ApiCase):
 
     def test_upgrade_encrypted_v07_dispatch_and_invoice(self):
         # Build a v9 database and use the v0.7 table list to create a historical backup.
-        added = {"org_sale_lines", "org_movements", "org_movement_lines", "org_customer_credits", "org_refunds"}
+        added = {"org_sale_lines", "org_movements", "org_movement_lines", "org_return_checks", "org_customer_credits", "org_refunds"}
         old_tables = [table for table in recovery.ORDER if table not in added]
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "backups"

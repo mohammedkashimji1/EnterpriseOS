@@ -1,5 +1,6 @@
 """Atomic orders and auditable outbound and inbound movements of finished products."""
 
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -36,6 +37,66 @@ class Movement(Model):
 
 class CustomerReturn(Movement):
     reason: Name
+    dispatch: Name | None = None
+    inspect: bool = Field(default=False, strict=True)
+
+
+class Decision(Model):
+    decision: Literal["Restocked", "Damaged"]
+    note: Name
+
+
+def inspect_return(s, user, sid, movement, doc):
+    production.lock(s)
+    if "\x00" in doc.note:
+        raise Conflict("Check the inspection note.")
+    result = run(
+        s,
+        """UPDATE org_return_checks SET decision=:decision, note=:note,
+           inspector=:creator, stamp=:stamp
+           WHERE org=:org AND movement=:movement AND sale=:sid AND decision='Pending'""",
+        **doc.model_dump(), movement=movement, sid=sid, creator=user["login"], stamp=now(),
+    )
+    if result.rowcount != 1:
+        raise Conflict("Choose a return still awaiting inspection. Refresh the order.")
+    access.event(s, user, "Return inspected · " + doc.decision, sid + " / " + movement)
+    return {"decision": doc.decision}
+
+
+def return_source(s, sid, doc):
+    if "\x00" in doc.reason or "\x00" in (doc.dispatch or ""):
+        raise Conflict("Check the return details.")
+    dispatches = rows(
+        s, """SELECT id FROM org_movements
+              WHERE org=:org AND sale=:sale AND kind='Dispatch'""", sale=sid,
+    )
+    if not dispatches:
+        raise Conflict("This order has no shipments.")
+    source = doc.dispatch
+    if source is None and len(dispatches) == 1:
+        source = dispatches[0]["id"]
+    if not source:
+        # Orders with an older, unallocated return must stay on whole-order billing.
+        if run(s, """SELECT 1 FROM org_movements m LEFT JOIN org_return_checks c
+                     ON m.org=c.org AND m.id=c.movement WHERE m.org=:org AND m.sale=:sale
+                     AND m.kind='Return' AND c.dispatch IS NULL""", sale=sid).first():
+            return None
+        raise Conflict("Choose the dispatch being returned.")
+    available = {
+        r["sku"]: r["remaining"] for r in rows(
+            s, """SELECT d.sku,d.units-COALESCE((
+                     SELECT SUM(i.units) FROM org_return_checks c JOIN org_movement_lines i
+                     ON i.org=c.org AND i.movement=c.movement
+                     WHERE c.org=d.org AND c.dispatch=d.movement AND i.sku=d.sku),0) AS remaining
+                  FROM org_movement_lines d JOIN org_movements m
+                  ON m.org=d.org AND m.id=d.movement
+                  WHERE d.org=:org AND d.sale=:sale AND d.movement=:source AND m.kind='Dispatch'""",
+            sale=sid, source=source,
+        )
+    }
+    if any(line.units > available.get(line.sku, 0) for line in doc.lines):
+        raise Conflict("Returned units exceed the remaining quantity on this dispatch.")
+    return source
 
 
 def orders(s, user, prices):
@@ -53,7 +114,7 @@ def orders(s, user, prices):
     by_id = {o["id"]: o for o in data}
     for o in data:
         o.update(lines=[], moves=[])
-    fields = "s.sale,s.sku,s.units,s.sent,s.returned" + (",s.price" if prices else "")
+    fields = "s.sale,s.sku,s.units,s.sent,s.returned,s.restocked" + (",s.price" if prices else "")
     for line in rows(
         s,
         "SELECT "
@@ -71,8 +132,12 @@ def orders(s, user, prices):
     movements = {}
     for row in rows(
         s,
-        """SELECT m.id,m.sale,m.kind,m.stamp,m.creator,m.reason,i.sku,i.units
+        """SELECT m.id,m.sale,m.kind,m.stamp,m.creator,m.reason,i.sku,i.units,
+          c.dispatch,c.decision,c.note AS inspection_note,c.inspector,c.stamp AS inspected_at,
+          EXISTS(SELECT 1 FROM org_bills b WHERE b.org=m.org AND b.sale=m.sale
+                 AND (b.dispatch=m.id OR b.dispatch IS NULL)) AS billed
         FROM org_movements m JOIN org_movement_lines i ON m.org=i.org AND m.id=i.movement
+        LEFT JOIN org_return_checks c ON c.org=m.org AND c.movement=m.id
         JOIN org_sales s ON s.org=m.org AND s.id=m.sale WHERE m.org=:org"""
         + condition
         + " ORDER BY m.stamp DESC,m.id,i.sku",
@@ -170,6 +235,7 @@ def record(s, user, sid, kind, doc):
                 sid=sid,
             )
         }
+        source = return_source(s, sid, doc) if kind == "Return" else None
         if kind == "Dispatch" and sale.state == "Dispatched":
             raise Conflict("This order is fully dispatched.")
         if not isinstance(doc, Movement):
@@ -212,6 +278,13 @@ def record(s, user, sid, kind, doc):
                 id=doc.id,
                 sale=sid,
                 **line.model_dump(),
+            )
+        if kind == "Return":
+            run(
+                s, """INSERT INTO org_return_checks(org,movement,sale,dispatch,decision)
+                      VALUES(:org,:movement,:sale,:dispatch,:decision)""",
+                sale=sid, movement=doc.id, dispatch=source,
+                decision="Pending" if doc.inspect else "Restocked",
             )
         state = (
             "Dispatched"

@@ -48,6 +48,7 @@ ORDER = (
         "org_sale_lines",
         "org_movements",
         "org_movement_lines",
+        "org_return_checks",
         "org_contacts",
         "org_bills",
         "org_customer_credits",
@@ -128,7 +129,7 @@ def inspect_copy(path, legacy=False):
         if c.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Inconsistent references.")
         version = c.execute("SELECT MAX(version) FROM migrations").fetchone()[0]
-        if version not in ((6,) if legacy else (9, len(MIGRATIONS))):
+        if version not in ((6,) if legacy else (9, 10, len(MIGRATIONS))):
             raise ValueError("Use the matching EnterpriseOS version to restore.")
         if not c.execute(
             "SELECT 1 FROM membership WHERE role='owner' AND active=1"

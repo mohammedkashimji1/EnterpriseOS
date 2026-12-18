@@ -73,12 +73,15 @@ def preview(b, record, credited):
         part = {**line, "units": item["units"]}
         for key in AMOUNTS[:-1]:
             part[key] = portion(key)
+        # Damaged stock never re-enters inventory. Leave its expense in cost of sales.
+        if record["decision"] == "Damaged":
+            part["cost"] = 0
         part["total"] = (
             part["revenue"] + part["cgst"] + part["local_tax"] + part["igst"]
         )
         lines.append(part)
     return dict(
-        movement=record["id"], reason=record["reason"], lines=lines, **totals(lines)
+        movement=record["id"], decision=record["decision"], reason=record["reason"], lines=lines, **totals(lines)
     )
 
 
@@ -105,15 +108,18 @@ def apply(s, index):
     waiting = {}
     for row in rows(
         s,
-        """SELECT m.id,m.reason,b.id AS bill,l.sku,l.units FROM org_movements m
+        """SELECT m.id,m.reason,b.id AS bill,l.sku,l.units,
+          COALESCE(x.decision,'Restocked') AS decision FROM org_movements m
         JOIN org_movement_lines l ON m.org=l.org AND m.id=l.movement
-        JOIN org_bills b ON m.org=b.org AND m.sale=b.sale
+        LEFT JOIN org_return_checks x ON x.org=m.org AND x.movement=m.id
+        JOIN org_bills b ON m.org=b.org AND m.sale=b.sale AND (b.dispatch IS NULL OR b.dispatch=x.dispatch)
         LEFT JOIN org_customer_credits c ON c.org=m.org AND c.movement=m.id
-        WHERE m.org=:org AND m.kind='Return' AND c.id IS NULL ORDER BY m.stamp,m.id,l.sku""",
+        WHERE m.org=:org AND m.kind='Return' AND c.id IS NULL
+          AND COALESCE(x.decision,'Restocked')<>'Pending' ORDER BY m.stamp,m.id,l.sku""",
     ):
         r = waiting.setdefault(
             row["id"],
-            dict(id=row["id"], reason=row["reason"], bill=row["bill"], items=[]),
+            dict(id=row["id"], decision=row["decision"], reason=row["reason"], bill=row["bill"], items=[]),
         )
         r["items"].append(row)
     for r in waiting.values():
@@ -132,7 +138,7 @@ def issue(s, user, bill_id, doc, load):
             "Return already credited or amounts changed. Refresh the invoice."
         )
     ref, day = series(s, "org_customer_credits", "CN")
-    details = json.dumps({"reason": match["reason"], "lines": match["lines"]})
+    details = json.dumps({"reason": match["reason"], "lines": match["lines"], "decision": match["decision"]})
     run(
         s,
         """INSERT INTO org_customer_credits VALUES(:org,:id,:bill,:movement,:dated,:details,

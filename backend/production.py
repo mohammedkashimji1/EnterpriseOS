@@ -154,7 +154,7 @@ def transition(s, u, job, state, reason=""):
             AND c.opening + COALESCE((SELECT SUM(d.delta) FROM org_counts d
                 WHERE d.org=c.org AND d.sku=c.sku),0) + COALESCE((SELECT SUM(x.quantity) FROM org_builds x
                 WHERE x.org=c.org AND x.model=c.name AND x.state='Completed' AND x.id<>:job),0)
-            < COALESCE((SELECT SUM(a.units-a.returned) FROM sale_progress a
+            < COALESCE((SELECT SUM(a.units-a.restocked) FROM sale_progress a
                 WHERE a.org=c.org AND a.sku=c.sku AND a.state<>'Cancelled'),0)""",
             job=job,
         ).first()

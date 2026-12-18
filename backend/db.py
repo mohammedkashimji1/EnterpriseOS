@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, event, text
 
 from .schema import (
     ACCESS,
+    DELIVERIES,
     CATALOG,
     COUNTS,
     FINANCE,
@@ -71,6 +72,7 @@ MIGRATIONS = [
     COUNTS,
     FINANCE,
     FULFILMENT,
+    DELIVERIES,
 ]
 
 
