@@ -1,0 +1,28 @@
+name: Interactive preview
+on:
+  push:
+    branches: ['preview/v0.9-interactive']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install playwright==1.56.0
+      - name: Check offline catalogue and role workflows in Chrome
+        run: python tests/interactive_preview.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: EnterpriseOS-Interactive
+          path: |
+            EnterpriseOS-Interactive.html
+            web/public/enterpriseos-products.csv
+          if-no-files-found: error
+          retention-days: 30
