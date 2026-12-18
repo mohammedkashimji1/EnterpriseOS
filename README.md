@@ -2,7 +2,7 @@
 
 A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.9.0 · Private local development build**
+**Version 0.10.0 · Private local development build**
 
 ## Start the full app on Windows
 
@@ -57,6 +57,12 @@ WOOD-1,Oak board,Component,pcs,Materials,Oak panel,10,125.50,,3
 DSK-1,Oak desk,Finished,pcs,Office,Two drawers,4,,6500,1
 ```
 
+### Reuse product details in another company
+
+Owners and administrators can open **Products → Export catalogue**. Download each JSON file and switch to the destination company. In **Products → Upload catalogue**, check the company and preview before importing. The export includes all listed products, even with a search or filter active. Each file fits the 500-product and 500 KB upload limits. Check for existing SKUs first. An import only adds new products.
+
+The files contain names, SKUs, units, product types, categories, descriptions, minimum quantities and finished selling prices. Store them privately. Stock, costs, orders and contacts stay with the original company. Imported products start with zero opening stock. Use a verified physical count to record the new company's own stock. Use **Backups** for a full recovery copy.
+
 ## Correct a physical count
 
 As owner or administrator, open **Products → Count stock** on the relevant row. Include reserved units in the physical total. Give the count a unique reference and a reason. If extra components are found, enter their verified unit cost. Review the difference before saving. A count cannot reduce stock below reservations. If the balance changed during counting, refresh and recount.
@@ -69,7 +75,10 @@ Open **Count stock** again for the original balance, new balance, operator, date
 2. Check the quantities and prices before booking. All lines reserve stock together. If a price or available quantity has changed, refresh and review the order. Booking leaves physical stock unchanged. To cancel an unshipped, uninvoiced order, enter a reason to release its reservations.
 3. When goods leave, select **Dispatch**. Enter only the quantities leaving now. Set any line you are skipping to zero. **Confirm dispatch** deducts the shipment from stock. The remaining quantities stay reserved and the order shows **Partial** until all lines have shipped.
 4. For received goods choose **Record return**, select the original dispatch and enter quantities and a reason. Choose **Saleable** to restore stock immediately. Choose **Damaged or uncertain** to hold stock outside availability. Enter separate returns for different conditions. Returned units stay in shipment history and do not reopen a dispatch.
-5. Owners, administrators and factory or warehouse managers can open **Sales orders → Returns awaiting inspection**. Choose **Inspect return**, check the goods, enter a note and confirm one outcome for the entire return. Saleable units go back into stock. Damaged units stay out of stock, and their original cost remains in cost of sales. A confirmed inspection is final.
+5. Owners, administrators and factory or warehouse managers can open **Sales orders → Returns awaiting inspection**. Choose **Inspect return**, check the goods, enter a note and confirm one outcome for the entire return. Saleable units go back into stock. Damaged units stay out of stock pending repair or disposal. A confirmed inspection is final.
+6. In **Sales orders → Damaged returns**, select **Record outcome** for the correct return and SKU. Enter a unique reference, the number of units, the outcome and a note. Choose **Repaired** only after checking the units are saleable. Choose **Disposed** for units permanently removed. You can split a return across several entries. Each saved entry is permanent. Check **History** on the order for quantities, dates, notes and the employee responsible.
+
+Repairs increase available stock. Disposal closes the selected quantity without subtracting it again. Neither action reopens a shipment or changes customer credits. The original cost remains in cost of sales. Record repair expenses separately.
 
 **Products** shows current balances. **Finished goods** shows production history and batch costs. **Dashboard** shows the value awaiting dispatch and the value shipped after returns, subject to role permissions. Review financial credits separately in **GST invoices**. Keep company files, setup keys and databases out of Git.
 
@@ -210,7 +219,7 @@ Next.js exports static files to `web/out`. FastAPI serves the interface and API 
 npm.cmd install --prefix .runtime --ignore-scripts --no-fund --no-audit @embedded-postgres/windows-x64@17.12.0-beta.19
 ```
 
-Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses. Migration 7 adds owner recovery and a per-database backup key. Migration 8 adds count history and lot tracking. Migration 9 adds payment reversals and pay deduction rates. Migration 10 adds sales lines, shipment and return history, customer credits and refunds. Older orders become single-line orders. Each previously dispatched order gets one historical shipment. Existing invoice details remain intact. Migration 11 links invoices and customer returns to dispatches and records inspection decisions. Prior invoices retain whole-order coverage and historical returns keep their stock effect.
+Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses. Migration 7 adds owner recovery and a per-database backup key. Migration 8 adds count history and lot tracking. Migration 9 adds payment reversals and pay deduction rates. Migration 10 adds sales lines, shipment and return history, customer credits and refunds. Older orders become single-line orders. Each previously dispatched order gets one historical shipment. Existing invoice details remain intact. Migration 11 links invoices and customer returns to dispatches and records inspection decisions. Prior invoices retain whole-order coverage and historical returns keep their stock effect. Migration 12 adds a repair and disposal register. Earlier damaged returns await action until an employee records what happened to them.
 
 ### Checks
 
@@ -230,5 +239,5 @@ This is a private, single-computer prototype. Different employees sign in on the
 
 The app supports whole-unit quantities, up to 20 products per sales order, whole-order or per-dispatch invoicing, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
-1. Consider a repair or disposal register for damaged units and review which product export formats are most common.
-2. Evaluate supplier delay estimates against representative historical orders and review access controls before any network deployment.
+1. Evaluate supplier delay estimates against representative historical orders.
+2. Review access controls before any network deployment.

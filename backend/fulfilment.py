@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from pydantic import Field, model_validator
 
 from . import access, production
-from .contracts import Code, Model, Name, Part, Priced
+from .contracts import Code, Model, Name, Part, Priced, Quantity
 from .service import Conflict, Missing, now, rows, run
 
 
@@ -61,6 +61,46 @@ def inspect_return(s, user, sid, movement, doc):
         raise Conflict("Choose a return still awaiting inspection. Refresh the order.")
     access.event(s, user, "Return inspected · " + doc.decision, sid + " / " + movement)
     return {"decision": doc.decision}
+
+
+class DamageAction(Part):
+    id: Code
+    company: Name
+    outcome: Literal["Repaired", "Disposed"]
+    expected_remaining: Quantity
+    note: Name
+
+
+def resolve_damage(s, user, sid, movement, doc):
+    if doc.company != user["org"]:
+        raise Conflict("The active company changed. Refresh before recording an outcome.")
+    production.lock(s)
+    if "\x00" in doc.note:
+        raise Conflict("Check the outcome note.")
+    remaining = run(
+        s,
+        """SELECT i.units-COALESCE((
+               SELECT SUM(a.units) FROM org_damage_actions a
+               WHERE a.org=i.org AND a.movement=i.movement AND a.sku=i.sku),0)
+           FROM org_return_checks c JOIN org_movement_lines i
+             ON i.org=c.org AND i.movement=c.movement
+           WHERE c.org=:org AND c.movement=:movement AND c.sale=:sid
+             AND c.decision='Damaged' AND i.sku=:sku""",
+        movement=movement, sid=sid, sku=doc.sku,
+    ).scalar_one_or_none()
+    if remaining is None or remaining != doc.expected_remaining:
+        raise Conflict("This damaged return changed. Refresh and check the remaining units.")
+    if doc.units > remaining:
+        raise Conflict(f"Only {remaining} damaged units of {doc.sku} remain.")
+    run(
+        s,
+        """INSERT INTO org_damage_actions(org,id,movement,sku,outcome,units,note,creator,stamp)
+           VALUES(:org,:id,:movement,:sku,:outcome,:units,:note,:creator,:stamp)""",
+        **doc.model_dump(exclude={"expected_remaining", "company"}),
+        movement=movement, creator=user["login"], stamp=now(),
+    )
+    access.event(s, user, "Damage · " + doc.outcome, movement + " / " + doc.id)
+    return {"id": doc.id, "remaining": remaining - doc.units}
 
 
 def return_source(s, sid, doc):
@@ -151,6 +191,22 @@ def orders(s, user, prices):
             movements[movement_id] = row
             parent["moves"].append(row)
         movements[movement_id]["lines"].append(line)
+    if {"dispatch", "finance"} & access.ACCESS[user["role"]]:
+        damaged = {}
+        for m in movements.values():
+            if m["decision"] == "Damaged":
+                m["actions"] = []
+                for line in m["lines"]:
+                    line["unresolved"] = line["units"]
+                    damaged[m["id"], line["sku"]] = line
+        if damaged:
+            for action in rows(
+                s, """SELECT id,movement,sku,units,outcome,creator,stamp,note
+                      FROM org_damage_actions WHERE org=:org ORDER BY stamp,id""",
+            ):
+                mid = action.pop("movement")
+                movements[mid]["actions"].append(action)
+                damaged[mid, action["sku"]]["unresolved"] -= action["units"]
     for o in data:
         if o["state"] == "Booked" and o["moves"]:
             o["state"] = "Partial"

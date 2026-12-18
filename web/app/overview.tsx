@@ -1,5 +1,5 @@
 import {ArrowUpRight,Boxes,Factory,ShoppingBag,Package,Wallet,ClipboardList,Truck,Plus,Users,ArrowRight} from "lucide-react";
-import {num, money, remaining, type Workspace} from "./data";
+import {num, money, remaining, unresolvedDamage, type Workspace} from "./data";
 
 export const isLow = (p:Workspace["products"][number]) => p.minimum>0 && p.available<=p.minimum;
 
@@ -21,6 +21,10 @@ export function Overview({data,go}:{data:Workspace;go:(i:number)=>void}){
   const actions:[number,string,number][]=[];
   if (pipeline) actions.push([15,can("dispatch")?"Orders to dispatch":"Awaiting dispatch",booked.length]);
   if (can("dispatch")) actions.push([15,"Returns awaiting inspection",sales.flatMap(o=>o.moves).filter(m=>m.decision==="Pending").length]);
+  if (can("dispatch")) {
+    const units = unresolvedDamage(sales).reduce((sum, line) => sum + line.remaining, 0);
+    if (units) actions.push([15, "Damaged units awaiting action", units]);
+  }
   if (can("stock")) actions.push([8,"Reserved production orders",reserved.length]);
   if (can("receive")) actions.push([1,"Deliveries past due",pending.filter(o=>o.due<data.today).length]);
   if (can("finance")) actions.push([4,"Invoices on hold",held],[10,"Batches awaiting costs",costs?.pending??0]);

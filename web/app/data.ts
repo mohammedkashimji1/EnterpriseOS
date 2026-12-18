@@ -148,7 +148,11 @@ export type Sale = {
   lines: { sku: string; units: number; price?: number; sent: number; remaining: number; returned: number }[];
   moves: {
     id: string; kind: "Dispatch" | "Return"; reason: string; creator: string;
-    stamp: string; lines: {sku: string; units: number}[];
+    stamp: string; lines: {sku: string; units: number; unresolved?: number}[];
+    actions?: {
+      id: string; sku: string; units: number; outcome: "Repaired" | "Disposed";
+      creator: string; stamp: string; note: string;
+    }[];
     dispatch: string | null; billed: boolean;
     decision: "Pending" | "Damaged" | "Restocked" | null;
     inspection_note: string | null; inspector: string | null; inspected_at: string | null;
@@ -160,6 +164,12 @@ export type Sale = {
   updated_by: string;
   note: string;
 };
+export function unresolvedDamage(sales: Sale[]) {
+  return sales.flatMap(o => o.moves.flatMap(m =>
+    m.lines.flatMap(l => l.unresolved ? [{o, m, sku: l.sku, remaining: l.unresolved}] : [])
+  ));
+}
+
 export type Workspace = {
   contacts: Contact[];
   products: Product[];

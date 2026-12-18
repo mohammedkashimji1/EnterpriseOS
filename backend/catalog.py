@@ -328,3 +328,8 @@ def install(api):
     def inspection(sid: Code, movement: Code, doc: fulfilment.Decision, request: Request):
         with access.authorized(request, "dispatch", True) as (s, u):
             return fulfilment.inspect_return(s, u, sid, movement, doc)
+
+    @api.post("/api/sales/{sid}/returns/{movement}/damage", tags=["Sales"], status_code=201)
+    def damage(sid: Code, movement: Code, doc: fulfilment.DamageAction, request: Request):
+        with access.authorized(request, "dispatch", True) as (s, u):
+            return fulfilment.resolve_damage(s, u, sid, movement, doc)

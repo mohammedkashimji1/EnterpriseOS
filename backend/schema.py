@@ -401,3 +401,40 @@ DELIVERIES = delivery_schema() + [
            GROUP BY i.org,i.sale,i.sku
        ) x ON x.org=l.org AND x.sale=l.sale AND x.sku=l.sku""",
 ]
+
+
+DAMAGE = [
+    """CREATE TABLE org_damage_actions(
+        org TEXT NOT NULL, id TEXT NOT NULL, movement TEXT NOT NULL, sku TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK(outcome IN ('Repaired','Disposed')),
+        units INTEGER NOT NULL CHECK(units>0), note TEXT NOT NULL,
+        creator TEXT NOT NULL, stamp TEXT NOT NULL,
+        PRIMARY KEY(org,id),
+        FOREIGN KEY(org,movement) REFERENCES org_return_checks(org,movement),
+        FOREIGN KEY(org,movement,sku) REFERENCES org_movement_lines(org,movement,sku),
+        FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    "CREATE INDEX damage_by_return ON org_damage_actions(org,movement,sku)",
+    "DROP VIEW sale_progress",
+    """CREATE VIEW sale_progress AS
+       SELECT l.org,l.sale,l.position,l.sku,l.units,l.price,s.state,s.creator,
+              COALESCE(x.sent,0) AS sent,COALESCE(x.returned,0) AS returned,
+              COALESCE(x.restocked,0) AS restocked
+       FROM org_sale_lines l JOIN org_sales s ON s.org=l.org AND s.id=l.sale
+       LEFT JOIN (
+           SELECT i.org,i.sale,i.sku,
+             SUM(CASE WHEN m.kind='Dispatch' THEN i.units ELSE 0 END) AS sent,
+             SUM(CASE WHEN m.kind='Return' THEN i.units ELSE 0 END) AS returned,
+             SUM(CASE WHEN m.kind='Return' AND COALESCE(c.decision,'Restocked')='Restocked'
+                 THEN i.units
+                 WHEN m.kind='Return' AND c.decision='Damaged' THEN COALESCE(r.repaired,0)
+                 ELSE 0 END) AS restocked
+           FROM org_movement_lines i JOIN org_movements m
+             ON m.org=i.org AND m.id=i.movement
+           LEFT JOIN org_return_checks c ON c.org=m.org AND c.movement=m.id
+           LEFT JOIN (
+               SELECT org,movement,sku,CAST(SUM(units) AS INTEGER) AS repaired
+               FROM org_damage_actions WHERE outcome='Repaired' GROUP BY org,movement,sku
+           ) r ON r.org=i.org AND r.movement=i.movement AND r.sku=i.sku
+           GROUP BY i.org,i.sale,i.sku
+       ) x ON x.org=l.org AND x.sale=l.sale AND x.sku=l.sku""",
+]

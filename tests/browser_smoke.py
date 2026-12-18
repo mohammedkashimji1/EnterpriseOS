@@ -1,5 +1,6 @@
 """CI-only smoke checks against disposable data. No development DB is opened."""
 
+import json
 import os
 import secrets
 import shutil
@@ -345,6 +346,10 @@ def own_catalogue(page):
     expect(page.get_by_text("0 of 0 products", exact=False)).to_be_visible()
     page.set_viewport_size({"width": 390, "height": 844})
     products = [("catalogue.json", "Brass", b'{"products":[{"sku":"BRS","name":"Brass","kind":"Component","opening":5,"unit_cost":50}]}')]
+    products.append(("finished.json", "Zinc tray", json.dumps([dict(
+        sku="007", name="Zinc tray", kind="Finished", price="100.50", minimum=2,
+        description="Small, polished", category="Dining", unit="pcs", opening=1,
+    )]).encode()))
     if hasattr(sqlite3.Connection, "serialize"):
         conn = sqlite3.connect(":memory:")
         try:
@@ -369,7 +374,36 @@ def own_catalogue(page):
     button(page, "Products").click()
     for _, name, _ in products:
         expect(page.get_by_text(name, exact=True)).to_be_visible()
-    print("Empty company and mobile catalogue uploads passed")
+    page.get_by_placeholder("Search products or SKUs").fill("Brass")
+    button(page, "Export catalogue").click()
+    assert page.locator("dialog").evaluate("d=>d.scrollWidth<=d.clientWidth")
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download JSON").click()
+    payload = download.value.path().read_bytes()
+    exported = {p["sku"]: p for p in json.loads(payload)}
+    assert len(exported) == len(products)
+    assert exported["007"]["price_inr"] == "100.50"
+    assert exported["007"]["description"] == "Small, polished"
+    assert "price_inr" not in exported["BRS"]
+    allowed = {"sku", "name", "unit", "kind", "category", "description", "minimum", "price_inr"}
+    assert all(set(p) <= allowed for p in exported.values())
+    button(page, "Done").click()
+    page.set_viewport_size({"width": 1280, "height": 820})
+    button(page, "Workspace").click()
+    page.get_by_label("New company").fill("Second shop")
+    button(page, "Create company").click()
+    button(page, "Add or import products").click()
+    button(page, "Upload catalogue").click()
+    page.locator("input[type=file]").set_input_files({
+        "name": "products.json", "mimeType": "application/json", "buffer": payload,
+    })
+    expect(page.locator(".product-preview")).to_contain_text("Zinc tray")
+    page.locator("input[name=reviewed]").check()
+    button(page, "Import products").click()
+    for product in exported.values():
+        row = page.get_by_role("row").filter(has_text=product["name"])
+        expect(row.get_by_role("cell").nth(2)).to_have_text("0")
+    print("Empty company, mobile uploads and catalogue transfer without balances passed")
 
 
 def delivery_billing(page):
@@ -413,7 +447,18 @@ def delivery_billing(page):
     button(page, "Issue credit note").click()
     expect(page.get_by_role("row").filter(has_text="DSP-B")).to_contain_text("Settled")
     expect(page.get_by_role("row").filter(has_text="DSP-A")).to_contain_text("Unpaid")
-    print("Shipment billing and inspection passed")
+    button(page, "Dashboard").click()
+    page.get_by_role("button", name="Damaged units awaiting action").click()
+    button(page, "Record outcome").click()
+    page.get_by_label("Outcome reference").fill("FIX-904")
+    page.get_by_label("Units processed").fill("1")
+    page.locator("dialog select[name=outcome]").select_option("Repaired")
+    page.get_by_label("Outcome note").fill("Replaced seat cover")
+    button(page, "Save outcome").click()
+    expect(button(page, "Record outcome")).to_have_count(0)
+    row.locator(".move-log summary").click()
+    expect(row.locator(".move-log")).to_contain_text("Replaced seat cover")
+    print("Shipment billing, inspection and repair history passed")
 
 
 def commerce(page):
@@ -497,6 +542,8 @@ def commerce(page):
                 page.get_by_role("row").filter(has_text="SO-200").locator(".tag")
             ).to_have_text("Dispatched")
         page.set_viewport_size({"width": 390, "height": 844})
+        button(page, "Products").click()
+        expect(button(page, "Export catalogue")).to_have_count(0)
         for view in ("Sales orders", "Products", "Dashboard"):
             button(page, view).click()
             expect(page.get_by_role("heading", name=view, exact=True)).to_be_visible()

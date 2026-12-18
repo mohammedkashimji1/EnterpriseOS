@@ -775,7 +775,7 @@ function Billing({ data, reload, go }: Props) {
           <div>Credit total<b>{money(c.total)}</b></div>
         </div>
         <strong>{b.balance<c.total?"Refund due":"Balance after credit"} {money(Math.abs(b.balance-c.total))}</strong>
-        <small>{c.decision==="Damaged"?"Damaged items remain outside available stock. Their cost stays in expenses.":"The items have been restocked."} Issuing this credit is permanent. No money will be sent.</small>
+        <small>{c.decision==="Damaged"?"Damaged items return to stock only after repair. Their original cost stays in expenses.":"The items have been restocked."} Issuing this credit is permanent. No money will be sent.</small>
       </>
     });
   }

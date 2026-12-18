@@ -73,7 +73,7 @@ def preview(b, record, credited):
         part = {**line, "units": item["units"]}
         for key in AMOUNTS[:-1]:
             part[key] = portion(key)
-        # Damaged stock never re-enters inventory. Leave its expense in cost of sales.
+        # The inspection fixes the credit cost. Later repairs affect stock only.
         if record["decision"] == "Damaged":
             part["cost"] = 0
         part["total"] = (

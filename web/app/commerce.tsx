@@ -13,11 +13,13 @@ import {
   money,
   num,
   orderKey,
+  unresolvedDamage,
   type Product,
   type Sale,
   type Workspace,
 } from "./data";
 import { Dialog } from "./dialog";
+import { CatalogueExport } from "./catalogue-export";
 import { isLow } from "./overview";
 export { Overview } from "./overview";
 
@@ -361,7 +363,7 @@ function ImportFields({ data }: {data: Workspace}) {
       {preview && <>
         <div>
           <strong>{preview.count===1?"1 new product":num(preview.count)+" new products"}</strong>
-          <small>{preview.components} components · {preview.count-preview.components} finished products</small>
+          <small>{preview.components} {preview.components===1?"component":"components"} · {preview.count-preview.components} finished {preview.count-preview.components===1?"product":"products"}</small>
         </div>
         {preview.count>5 && <label>Search preview
           <input type="search" value={q} onChange={event=>filter(event.target.value)} placeholder="Name, SKU or category"/>
@@ -502,6 +504,7 @@ export function Products({ data, reload }: Props) {
           </select>
           {edit && (
             <div className="actions">
+              <CatalogueExport data={data} />
               <button
                 onClick={() =>
                   open({
@@ -759,6 +762,39 @@ function inspection(o:Sale,m:Sale["moves"][number]):Editor {
   };
 }
 
+function damageAction(company: string, {o, m, sku, remaining}: ReturnType<typeof unresolvedDamage>[number]): Editor {
+  return {
+    title: "Record outcome · " + sku,
+    path: "sales/" + o.id + "/returns/" + m.id + "/damage",
+    message: "Outcome recorded for " + m.id + " · " + sku,
+    payload: f => ({
+      id: orderKey(str(f,"id")), company, sku, expected_remaining: remaining,
+      outcome: str(f,"outcome"), units: Number(str(f,"units")), note: str(f,"note"),
+    }),
+    body: <>
+      <div>
+        <h2>{o.id} · {o.customer}</h2>
+        <p>{m.id} · {num(remaining)} × {sku} awaiting action</p>
+        <small>{m.inspection_note}</small>
+      </div>
+      <div className="fields">
+        <label>Outcome reference<input name="id" placeholder="FIX-001" {...code} /></label>
+        <label>Units processed<input name="units" {...numberField} min={1} max={remaining} /></label>
+      </div>
+      <label>Outcome
+        <select name="outcome" defaultValue="" required>
+          <option value="" disabled>Choose an outcome</option>
+          <option value="Repaired">Repaired · return to saleable stock</option>
+          <option value="Disposed">Disposed · permanently remove from the queue</option>
+        </select>
+      </label>
+      <label>Outcome note<input name="note" required maxLength={80} /></label>
+      <small>This entry is permanent. Customer credits stay unchanged. Record any repair costs separately.</small>
+      <footer><button className="primary">Save outcome</button></footer>
+    </>,
+  };
+}
+
 function cancelOrder(o:Sale):Editor {
   return {
     title:"Cancel "+o.id,
@@ -780,6 +816,7 @@ export function Sales({data,reload,go}:Props & {go:(view:number)=>void}) {
   const can=(s:string)=>data.user.permissions.includes(s);
   const available=products.some(p=>p.available>0);
   const prices=can("sell")||can("finance");
+  const damaged=can("dispatch") ? unresolvedDamage(data.sales) : [];
   const checks=data.sales.flatMap(o=>o.moves.filter(m=>m.decision==="Pending").map(m=>({o,m})));
   const rows=data.sales.filter(o=>
     (state==="All orders" || (state==="With returns"?o.lines.some(l=>l.returned>0):o.state===state)) &&
@@ -793,6 +830,16 @@ export function Sales({data,reload,go}:Props & {go:(view:number)=>void}) {
           <small>{m.id} · {m.lines.map(l=>num(l.units)+" × "+l.sku).join(", ")} · {m.reason}</small>
         </div>
         <button onClick={()=>open(inspection(o,m))}>Inspect return</button>
+      </div>)}
+    </section>}
+    {damaged.length>0 && <section className="panel padded">
+      <h2>Damaged returns</h2>
+      {damaged.map(line=><div key={line.m.id+"/"+line.sku} className="split credit-entry">
+        <div>
+          <strong>{num(line.remaining)} × {line.sku} · {line.o.customer}</strong>
+          <small>{line.o.id} · {line.m.id} · {line.m.inspection_note}</small>
+        </div>
+        <button onClick={()=>open(damageAction(data.user.org,line))}>Record outcome</button>
       </div>)}
     </section>}
     {can("sell") && !available && <section className="panel padded">
@@ -831,6 +878,10 @@ export function Sales({data,reload,go}:Props & {go:(view:number)=>void}) {
                 <small>{day(m.stamp)} · {m.creator}</small>{m.reason && <small>{m.reason}</small>}
                 {m.kind==="Return" && <small>{m.dispatch && m.dispatch+" · "}{m.decision??"Restocked"}</small>}
                 {m.inspector && <small>{m.inspector} · {m.inspected_at && day(m.inspected_at)} · {m.inspection_note}</small>}
+                {m.actions?.map(a=><div key={a.id}>
+                  <strong>{a.outcome} · {num(a.units)} × {a.sku}</strong>
+                  <small>{a.id} · {day(a.stamp)} · {a.creator} · {a.note}</small>
+                </div>)}
                 {m.kind==="Dispatch" && m.billed && <small>Invoiced</small>}
               </div>)}
             </details>}

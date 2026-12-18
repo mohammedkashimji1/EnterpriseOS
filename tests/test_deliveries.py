@@ -159,6 +159,104 @@ class DeliveryBilling(ApiCase):
         self.assertEqual(self.quantity(), 1)
 
 
+    damage_path = BACK + "/R1/damage"
+    repair = dict(id="FIX1", company="home", sku=B, units=1, expected_remaining=2,
+                  outcome="Repaired", note="Replaced upholstery")
+
+    def damaged_return(self):
+        self.post(BACK, dict(move("R1", 1, 2, "Check frame"), dispatch="D2", inspect=True))
+        self.post(BACK + "/R1/inspect", dict(decision="Damaged", note="Cracked frame"), 200)
+
+    def test_partial_repair_disposal_and_credit_are_independent(self):
+        bid = self.post("/api/billing", BASKET)["id"]
+        self.damaged_return()
+        path = self.damage_path
+        self.post(path, dict(self.repair, units=3), 409)
+        self.post(path, dict(self.repair, sku="UNKNOWN"), 409)
+        self.post(path, dict(self.repair, units=0), 422)
+        self.post(path, dict(self.repair, note="  "), 422)
+        self.post(path, dict(self.repair, outcome="Restocked"), 422)
+        self.assertEqual(self.post(path, self.repair)["remaining"], 1)
+        self.post(path, dict(self.repair, id="FIX2"), 409)
+        self.post(path, dict(self.repair, expected_remaining=1), 409)
+        self.post(path, dict(self.repair, id="SCRAP", expected_remaining=1,
+                             outcome="Disposed", note="Bent frame"))
+        self.post(path, dict(self.repair, id="FIX3", expected_remaining=1), 409)
+        self.assertEqual(self.quantity(), 0)
+        self.post(path, dict(self.repair, id="FIX4", sku=A, expected_remaining=1))
+        self.assertEqual(self.quantity(), 1)
+        ws = self.api.get("/api/workspace").json()
+        chair = next(p for p in ws["products"] if p["sku"] == B)
+        self.assertEqual(chair["available"], 3)
+        sale = next(o for o in ws["sales"] if o["id"] == ORDER["id"])
+        lines = {l["sku"]: l for l in sale["lines"]}
+        self.assertEqual((lines[B]["sent"], lines[B]["returned"], lines[B]["restocked"]), (3, 2, 1))
+        record = next(m for m in sale["moves"] if m["id"] == "R1")
+        self.assertEqual(record["decision"], "Damaged")
+        self.assertEqual({l["unresolved"] for l in record["lines"]}, {0})
+        self.assertEqual({a["id"] for a in record["actions"]}, {"FIX1", "SCRAP", "FIX4"})
+        self.assertEqual({a["creator"] for a in record["actions"]}, {OWNER["login"]})
+        self.post("/api/billing/" + bid + "/credits", dict(movement="R1", expected_total=44600))
+        self.assertEqual(self.bills()[None]["credits"][0]["cost"], 0)
+        self.post(BACK, dict(move("R2", 0, 1, "Repeat"), dispatch="D2"), 409)
+
+    def test_damage_requires_matching_company_order_role_and_inspection(self):
+        self.post(BACK, dict(move("R1", 0, 2, "Check"), dispatch="D2", inspect=True))
+        self.post(self.damage_path, self.repair, 409)
+        self.post(BACK + "/R1/inspect", dict(decision="Restocked", note="Good"), 200)
+        self.post(self.damage_path, self.repair, 409)
+        self.post(BACK, dict(move("R2", 1, 0, "Check"), dispatch="D1", inspect=True))
+        self.post(BACK + "/R2/inspect", dict(decision="Damaged", note="Frame"), 200)
+        path = BACK + "/R2/damage"
+        doc = dict(self.repair, sku=A, expected_remaining=1)
+        self.post(path.replace("SO-1", "SO-2"), doc, 409)
+        self.post(path, dict(doc, company="other"), 409)
+        for role, expected in (("sales", 403), ("accountant", 403), ("factory", 201)):
+            login = "operator." + role
+            code = self.post("/api/team", dict(role=role, login=login, name="Operator"))["code"]
+            with TestClient(make_app(self.url, setup_key=KEY)) as other:
+                activated = other.post("/api/auth/activate", json=dict(
+                    code=code, login=login, password="testing-password"))
+                self.assertEqual(activated.status_code, 200)
+                self.assertEqual(other.post(path, json=doc).status_code, expected)
+        self.assertEqual(self.quantity(), 1)
+        self.post("/api/companies", dict(name="Other shop"))
+        company = self.api.get("/api/workspace").json()["user"]["org"]
+        self.post(path, dict(doc, company=company), 409)
+
+    def test_concurrent_resolution_of_last_unit(self):
+        self.damaged_return()
+        def send(ref):
+            doc = dict(self.repair, sku=A, expected_remaining=1, id=ref)
+            return self.api.post(self.damage_path, json=doc).status_code
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(send, ["A1", "A2"])), [201, 409])
+        self.assertEqual(self.quantity(), 1)
+
+    def test_damage_history_survives_encrypted_recovery_and_v09_upgrade(self):
+        self.damaged_return()
+        key = self.post("/api/auth/backup-key", {"password": OWNER["password"]}, 200)["code"]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "backups"
+            # Capture the pre-upgrade tables in a schema 11 snapshot before any repairs.
+            before = [t for t in recovery.ORDER if t != "org_damage_actions"]
+            with patch.object(db, "MIGRATIONS", db.MIGRATIONS[:11]), patch.object(recovery, "ORDER", before):
+                previous = recovery.capture(self.api.app.state.db, folder, True)
+            self.post(self.damage_path, self.repair)
+            latest = recovery.capture(self.api.app.state.db, folder, True)
+            for name, count in [(previous, 0), (latest, 1)]:
+                copy = recovery.recover(folder, name, key)
+                with TestClient(make_app("sqlite:///" + copy.as_posix(), setup_key=KEY)) as other:
+                    self.assertEqual(other.post("/api/auth/login", json=OWNER).status_code, 200)
+                    data = other.get("/api/workspace").json()
+                    sale = next(o for o in data["sales"] if o["id"] == ORDER["id"])
+                    record = next(m for m in sale["moves"] if m["id"] == "R1")
+                    self.assertEqual(len(record["actions"]), count)
+                    chair = next(p for p in data["products"] if p["sku"] == B)
+                    self.assertEqual(chair["available"], 2 + count)
+                    doc = dict(self.repair, id="AFTER", expected_remaining=2-count)
+                    self.assertEqual(other.post(self.damage_path, json=doc).status_code, 201)
+
     def test_inspections_and_delivery_invoices_survive_new_backup(self):
         self.post("/api/billing", dict(BASKET, dispatch="D2"))
         self.post(BACK, dict(move("R1", 1, 0, "Check packaging"), dispatch="D2", inspect=True))
@@ -220,7 +318,7 @@ class UpgradeFromV08(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "backups"
             original = db.engine_for("sqlite:///" + (Path(tmp) / "previous.db").as_posix())
-            old_tables = [name for name in recovery.ORDER if name != "org_return_checks"]
+            old_tables = [name for name in recovery.ORDER if name not in {"org_return_checks", "org_damage_actions"}]
             try:
                 with patch.object(db, "MIGRATIONS", db.MIGRATIONS[:10]), patch.object(
                     recovery, "ORDER", old_tables
