@@ -477,11 +477,12 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
             select(e.target.value);
             setPlace(undefined);
             setRates({});
+            toggle(false);
           }}
         >
           {available.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.id} · {o.customer} · {o.lines.length} item(s)
+              {o.id} · {o.customer} · {o.lines.length} {o.lines.length===1?"product":"products"}
             </option>
           ))}
         </select>
@@ -526,7 +527,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
         </label>
         <label>
           Local tax
-          <select name="local_type" disabled={!local}>
+          <select key={id} name="local_type" disabled={!local}>
             <option>SGST</option>
             <option>UTGST</option>
           </select>
@@ -535,6 +536,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
           Reverse charge
           <select
             name="reverse"
+            value={reverse?"yes":"no"}
             onChange={(e) => toggle(e.target.value === "yes")}
           >
             <option value="no">No</option>
@@ -545,6 +547,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
       <label>
         Delivery address
         <textarea
+          key={id}
           name="ship"
           maxLength={300}
           rows={2}
@@ -631,7 +634,7 @@ function PrintBill({ b, credit, close, reverse }: {
         {!credit && <>
         <strong>{b.balance<0?"Refund due":"Balance due"} {money(Math.abs(b.balance))}</strong>
         {b.credits.map(c=><small key={c.id}>{day(c.dated)} · Credit {c.id} · {money(c.total)}</small>)}
-        {b.refunds.map(f=><small key={f.id}>{day(f.dated)} · Refund {f.id} · {money(f.amount)}</small>)}
+        {b.refunds.map(f=><small key={f.id}>{day(f.dated)} · Refund {f.id} · {f.method} · {money(f.amount)}</small>)}
         {b.payments.map((p) => (
           <small key={p.id}>
             {day(p.dated)} · {p.id} · {p.method} · {money(p.amount)}
@@ -647,7 +650,7 @@ function PrintBill({ b, credit, close, reverse }: {
         </>}
         <p className="signature">Authorised signatory ____________________</p>
         <small>
-          Local invoice record. Check any applicable e-invoice and filing
+          Local {credit?"credit note":"invoice"} record. Check any applicable e-invoice and filing
           requirements separately.
         </small>
         <button className="primary" onClick={() => window.print()}>
@@ -730,8 +733,14 @@ function Billing({ data, reload, go }: Props) {
           <p>Return reason · {c.reason}</p>
         </div>
         <div className="ledger">
-          {c.lines.map(l=><div key={l.sku}>{num(l.units)} × {l.sku}<b>{money(l.revenue)}</b></div>)}
-          <div>GST adjustment<b>{money(c.total-c.revenue)}</b></div>
+          {c.lines.map(l=><div key={l.sku}>
+            <span>{num(l.units)} × {l.sku}<small>{money(l.price)} each · GST {l.rate/100}%</small></span>
+            <b>{money(l.revenue)}</b>
+          </div>)}
+          {b.details.local ? <>
+            <div>CGST<b>{money(c.cgst)}</b></div>
+            <div>{b.details.local_type}<b>{money(c.local_tax)}</b></div>
+          </> : <div>IGST<b>{money(c.igst)}</b></div>}
           <div>Credit total<b>{money(c.total)}</b></div>
         </div>
         <strong>{b.balance<c.total?"Refund due":"Balance after credit"} {money(Math.abs(b.balance-c.total))}</strong>

@@ -2,7 +2,7 @@
 
 A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.7.0 · Private local development build**
+**Version 0.8.0 · Private local development build**
 
 ## Start the full app on Windows
 
@@ -48,27 +48,36 @@ Open **Count stock** again for the original balance, new balance, operator, date
 
 ## Book and dispatch
 
-Open **Sales orders → New sales order**, enter a reference and customer, then select one finished SKU and a quantity. Booking holds available stock at the current catalogue price. It does not reduce physical on-hand quantities. Cancelling an uninvoiced open order requires a reason and releases the reservation. Dispatch confirms physical shipment of the whole order and cannot be undone in this version. Production reversals cannot leave booked or dispatched orders short.
+1. Choose **Sales orders → New sales order**. Enter a unique reference and the customer’s name. Select a finished product and quantity. Use **Add product line** for up to 20 distinct products per order. Combine repeated SKUs in one line.
+2. Check the quantities and prices before booking. All lines reserve stock together. If a price or available quantity has changed, refresh and review the order. Booking leaves physical stock unchanged. To cancel an unshipped, uninvoiced order, enter a reason to release its reservations.
+3. When goods leave, select **Dispatch**. Enter only the quantities leaving now. Set any line you are skipping to zero. **Confirm dispatch** deducts the shipment from stock. The remaining quantities stay reserved and the order shows **Partial** until all lines have shipped.
+4. For goods received back in saleable condition, choose **Record return**, enter the quantities received and give a reason. Confirming immediately restores available stock. It leaves the original shipment in **History** and does not create a replacement shipment. Keep damaged or quarantined goods out of this workflow.
 
-**Products** shows current balances. **Finished goods** shows production history and batch costs before dispatch. **Dashboard** shows open and dispatched order values and production costs for the current company, filtered by access. These amounts do not represent payments or profit. Business records stay in the local database. Do not commit company files, setup keys or databases to GitHub.
+**Products** shows current balances. **Finished goods** shows production history and batch costs. **Dashboard** shows the value awaiting dispatch and the value shipped after returns, subject to role permissions. Review financial credits separately in **GST invoices**. Keep company files, setup keys and databases out of Git.
 
 ## Bill an order and track payment
 
 1. In **Contacts**, set up the seller profile. Add customers and suppliers or complete the entries created from earlier orders. A state entry starts with the two-digit code and a space, for example `29 Karnataka`. The app checks GSTIN format and the state prefix. It cannot verify a registration with a government service.
-2. Book a single product in **Sales orders** at its price before GST. Select or type the customer's exact name. Fill in the customer's billing address and state in **Contacts** before issuing the invoice. Include the GSTIN for a registered buyer.
-3. In **GST invoices → New invoice**, choose a booked or dispatched order. Enter the HSN, tax rate, place of supply and verified cost per unit. Check the delivery address and reverse charge setting. The ordinary domestic calculation compares the seller's state code to the place of supply. It splits local tax into CGST and the selected SGST or UTGST, or calculates IGST for a different state. Reverse charge adds no tax to the amount payable to the seller.
+2. Book the products in **Sales orders** at their prices before GST. Select or type the customer's exact name. Fill in the customer's billing address and state in **Contacts** before issuing the invoice. Include the GSTIN for a registered buyer.
+3. In **GST invoices → New invoice**, choose an order. The invoice covers the entire order, including any units awaiting dispatch. Enter the HSN, tax rate and verified cost per unit for each product. Select the place of supply. Check the delivery address and reverse charge setting. The ordinary domestic calculation compares the seller's state code to the place of supply. It splits local tax into CGST and the selected SGST or UTGST, or calculates IGST for a different state. Reverse charge adds no tax to the amount payable to the seller.
 4. Check the amounts before recording. The app numbers invoices by financial year starting in April. Each order allows one invoice. Issuing locks the invoice details and blocks cancellation of the sale. Contact edits leave the issued details intact. Dispatch is a separate stock action.
 5. Open the invoice number to review payments and print or save a PDF. Use **Record payment** for money already received. Enter a unique reference for each full or partial payment. Overpayments are blocked. The app records the payment on the current business date.
-6. To correct a payment entry, open the invoice number, select **Reverse payment** and enter the reason. A full reversal reopens the balance and reduces net collections on the correction date. The original receipt stays in history. Enter the replacement with a new reference. This action sends no refund.
+6. To correct a payment entry, open the invoice number, select **Reverse payment** and enter the reason. A full reversal reopens the balance and reduces net collections on the correction date. The original receipt stays in history. Enter the replacement with a new reference. Payment reversals are locked once a refund has been recorded against the invoice.
 
-In **GST invoices → Monthly GST sales register**, choose the month and select **Export GST CSV**. The export includes all issued sales invoices for that month, including paid ones, with the recorded GSTIN, HSN, taxable amount and tax split. Handle the CSV as confidential customer data. It is a review file.
+## Credit a customer return
 
-Check your tax treatment and document requirements with your accountant before live use. The app does not classify goods, determine the correct rate, validate registration status, generate an IRN, file returns or transfer money. Sales credit notes and issued invoice amendments are still pending.
+1. An owner, administrator or accountant can open **GST invoices → Review credit** once the order has an invoice and a physical return. A return received before billing appears for review when the invoice is issued.
+2. Compare quantities, the original prices, tax split and proposed balance. Choose **Issue credit note** once per return. The invoice stays intact. The credit reduces the balance and appears in invoice history for printing. Tax rounding across partial credits reconciles to the original line total when the entire line comes back.
+3. If the customer has paid more than the adjusted invoice, the difference appears as **Refund due**. Use **Record refund** only after paying the customer separately. Enter the reference and the amount paid. The app rejects refunds larger than the current amount owed.
+
+In **GST invoices → Monthly GST sales register**, choose the month and select **Export GST CSV**. Each row represents a product on an invoice or a credit note issued during that month. Credits show negative quantities and amounts and link back to the original invoice. Handle this file as confidential customer data.
+
+Check your tax treatment and document requirements with your accountant before live use. The app does not classify goods, determine the correct rate, validate registration status, generate an IRN, file returns or transfer money. Issued invoices cannot be edited.
 
 ## Attendance, pay and monthly results
 
 - **Attendance & pay** uses employee accounts in the selected company. Mark each working date. Present and paid leave count as one day, half days count as 0.5 and unmarked or absent days contribute zero. You can change a date before finalising. Review omissions and select a completed month to finalise. Gross pay is daily pay times paid days plus bonus. Enter a fixed deduction, a percentage of gross pay or both. The rate includes the bonus in its base. The app rounds the percentage amount to the nearest paise and adds the fixed deduction. Review the preview and avoid entering the same deduction twice. Finalising locks attendance and pay for that employee and month. Record payment only after paying the employee separately.
-- **Profit & loss** shows the selected month's invoiced revenue before GST, less the unit costs entered when invoicing, operating expenses and gross payroll. Mark payroll already included in product costs to avoid counting those wages twice. Enter other expenses once. Net collections use the payment and reversal dates and appear separately. Unbilled shipments and pending payroll are excluded. This is a management report based on entered values. It does not perform statutory payroll calculations, bank reconciliation or a full ledger close.
+- **Profit & loss** shows the selected month's invoiced revenue before GST, less the unit costs entered when invoicing, operating expenses and gross payroll. Mark payroll already included in product costs to avoid counting those wages twice. Enter other expenses once. Credit notes reduce revenue and the associated product cost in the month of issue. Net collections use payment, reversal and refund dates and appear separately. Unbilled shipments and pending payroll are excluded. This is a management report based on entered values. It does not perform statutory payroll calculations, bank reconciliation or a full ledger close.
 - **Ask EnterpriseOS** matches a question locally to eight supported topics using TF-IDF similarity. Try “Which invoices are unpaid?” or “How many units can we build now?” Answers use records available to the signed-in role. The selected month applies to profit and payroll. The other topics use current data. The assistant has no external model connection and cannot change records.
 
 ## Back up and recover
@@ -104,10 +113,10 @@ Choose **Use my assigned role** at sign-in, or select the role assigned by your 
 | --- | --- |
 | Owner | Run all workflows, manage companies and staff, and create backups of all companies |
 | Administrator | Manage operations, contacts, billing, payroll, financial reports and non-admin employees |
-| Accountant | Inspect orders, manage contacts, billing, payments and payroll, view profit and loss, post and reverse purchase entries |
-| Warehouse manager | Receive goods, complete reserved jobs, dispatch sales and check quantities without prices |
-| Salesperson | View finished products and sale prices, book orders, view own orders and cancel uninvoiced bookings |
-| Factory manager | Plan, reserve, complete and cancel builds, receive and return materials, dispatch orders, view quantities without prices |
+| Accountant | Inspect orders, manage contacts, billing, customer credits, payments, refunds and payroll, view profit and loss, post and reverse purchase entries |
+| Warehouse manager | Receive goods, complete reserved jobs, dispatch sales, receive customer returns and check quantities without prices |
+| Salesperson | View finished products and sale prices, book orders, view own orders and cancel own unshipped, uninvoiced bookings |
+| Factory manager | Plan, reserve, complete and cancel builds, receive and return materials, dispatch orders, receive customer returns and view quantities without prices |
 | Product engineer | Manage bill of materials revisions, plan builds, reserve components and cancel reservations |
 
 The server checks permissions and company membership for each request. Each company has its own orders, stock, designs, employees, journal and activity history. The owner can switch between companies. Usernames are unique across the installation.
@@ -181,7 +190,7 @@ Next.js exports static files to `web/out`. FastAPI serves the interface and API 
 npm.cmd install --prefix .runtime --ignore-scripts --no-fund --no-audit @embedded-postgres/windows-x64@17.12.0-beta.19
 ```
 
-Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses. Migration 7 adds owner recovery and a per-database backup key. Migration 8 adds count history and lot tracking. Migration 9 adds payment reversals and pay deduction rates.
+Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses. Migration 7 adds owner recovery and a per-database backup key. Migration 8 adds count history and lot tracking. Migration 9 adds payment reversals and pay deduction rates. Migration 10 adds sales lines, shipment and return history, customer credits and refunds. Older orders become single-line orders. Each previously dispatched order gets one historical shipment. Existing invoice details remain intact.
 
 ### Checks
 
@@ -191,7 +200,7 @@ Keep local databases, runtime files and credentials out of Git. Switching databa
 npm.cmd --prefix web run check
 ```
 
-Tests cover three-way matching, partial and concurrent deliveries, immutable revisions, migration, owner registration, access control, company isolation, session revocation, offline docs, journal reversals, tax calculations, competing payments, payroll locks, assistant permissions and snapshot recovery. Upgrade checks open a fictional v0.6 backup and verify that the original file and historical net pay stay unchanged. Local PostgreSQL tests use temporary schemas. Tests use SQLite on a machine without local PostgreSQL unless `ENTERPRISEOS_TEST_POSTGRES` points to a dedicated test database.
+Tests cover three-way matching, partial and concurrent deliveries, immutable revisions, migration, owner registration, access control, company isolation, session revocation, offline docs, journal reversals, tax calculations, competing payments, payroll locks, assistant permissions and snapshot recovery. Sales checks cover partial shipments, competing dispatches, returns, credits, tax rounding and refunds. An encrypted v0.7 backup test checks order history, stock and invoice preservation. Upgrade checks open a fictional v0.6 backup and verify that the original file and historical net pay stay unchanged. Local PostgreSQL tests use temporary schemas. Tests use SQLite on a machine without local PostgreSQL unless `ENTERPRISEOS_TEST_POSTGRES` points to a dedicated test database.
 
 The read-only GitHub Actions workflow runs on relevant pushes to `develop`. It checks SQLite, a temporary PostgreSQL cluster, TypeScript, the production build and Chrome workflows using fictional data. It does not deploy the app.
 
@@ -199,7 +208,7 @@ The read-only GitHub Actions workflow runs on relevant pushes to `develop`. It c
 
 This is a private, single-computer prototype. Different employees sign in on the same installation. A separate checkout has a separate database. Back up the original database before an upgrade. Validate against a copy of your records before relying on the system. The older HTML demonstration is independent and resets on refresh.
 
-The app supports whole-unit quantities, single-product sales orders, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
+The app supports whole-unit quantities, up to 20 products and one invoice per sales order, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
-1. Support multiple sales lines, partial dispatch, customer returns and credit notes.
+1. Explore invoicing per delivery and a separate inspection process for damaged returns.
 2. Evaluate supplier delay estimates against representative historical orders and review access controls before any network deployment.

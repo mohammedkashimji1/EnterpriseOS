@@ -1,14 +1,16 @@
+import json
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import recovery
+from backend import catalog, db, fulfilment, office, recovery, service
 from backend.app import make_app
 from tests.test_api import KEY, OWNER, ApiCase
-from tests.test_catalog import ITEM, SALE
-from tests.test_office import BILL, BUYER, MONTH, SELLER
+from tests.test_catalog import ITEM, PART, REASON, SALE
+from tests.test_office import BILL, BUYER, LAST, MONTH, PAST, SELLER
 
 A = ITEM["sku"]
 B = "CHAIR-1"
@@ -214,3 +216,83 @@ class FulfilmentTests(ApiCase):
             dict(movement="R1", expected_total=23600),
             404,
         )
+
+
+    def test_production_reversal_checks_secondary_order_lines(self):
+        self.post("/api/companies", dict(name="New factory"))
+        self.setup_items()
+        self.post("/api/products", PART)
+        self.post("/api/designs", dict(id="A", model="Desk", lines=[dict(sku="ND-1", units=2)]))
+        self.post("/api/production", dict(id="M1", model="Desk", revision="A", quantity=3))
+        self.post("/api/production/M1/complete", {}, 200)
+        self.post("/api/sales", dict(ORDER, lines=[LINES[1], dict(LINES[0], units=3)]))
+        self.post("/api/production/M1/reverse", REASON, 409)
+        self.post(SEND, move("D1", 1), 200)
+        self.post("/api/production/M1/reverse", REASON, 409)
+        self.post(BACK, move("R1", 1, 0, "Resellable"))
+        self.post("/api/production/M1/reverse", REASON, 200)
+        self.assertEqual(self.stock(A), (2,2,0))
+
+    def test_credit_and_refund_in_later_period(self):
+        self.setup_items()
+        self.post("/api/sales", ORDER)
+        self.post(SEND, {}, 200)
+        with patch("backend.customer_credit.business_day",return_value=PAST), patch("backend.office.business_day",return_value=PAST):
+            bid = self.post("/api/billing", BASKET)["id"]
+            self.post("/api/payments",dict(id="PAY1",bill=bid,amount=78700,method="Bank"))
+        self.post(BACK, move("R1", 1, 0, "Resellable"))
+        self.post(f"/api/billing/{bid}/credits",dict(movement="R1",expected_total=23600))
+        self.post("/api/refunds",dict(id="REF1",bill=bid,amount=10000,method="Bank"))
+        self.assertEqual(self.bill()["balance"],-13600)
+        previous = self.api.get("/api/profit?period=" + LAST).json()
+        current = self.api.get("/api/profit?period=" + MONTH).json()
+        self.assertEqual((previous["net"],previous["tax"],previous["collections"]),(34000,8700,78700))
+        self.assertEqual((current["net"],current["tax"],current["collections"]),(-8000,-3600,-10000))
+
+    def test_upgrade_encrypted_v07_dispatch_and_invoice(self):
+        # Build a v9 database and use the v0.7 table list to create a historical backup.
+        added = {"org_sale_lines", "org_movements", "org_movement_lines", "org_customer_credits", "org_refunds"}
+        old_tables = [table for table in recovery.ORDER if table not in added]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "backups"
+            original = db.engine_for("sqlite:///" + (Path(tmp) / "v07.sqlite").as_posix())
+            try:
+                with patch.object(db,"MIGRATIONS",db.MIGRATIONS[:9]), patch.object(recovery,"ORDER",old_tables):
+                    db.migrate(original)
+                    with db.transaction(original, write=True) as c:
+                        c.exec_driver_sql("INSERT INTO users(login,name) VALUES ('example','Owner')")
+                        c.exec_driver_sql("INSERT INTO membership VALUES ('home','example','owner',1)")
+                        recovery.initialize_key(c)
+                        key = c.exec_driver_sql("SELECT encoded FROM backup_key").scalar_one()
+                        c.exec_driver_sql("""INSERT INTO org_catalog(org,sku,name,kind,price,opening)
+                            VALUES ('home','DESK','Desk','Finished',10000,5)""")
+                        c.exec_driver_sql("""INSERT INTO org_sales VALUES
+                            ('home','SO-9','Buyer','DESK',2,10000,'Dispatched','example','2026-10-01','example','2026-10-03',''),
+                            ('home','SO-8','Buyer','DESK',1,10000,'Booked','example','2026-10-01','example','2026-10-01',''),
+                            ('home','SO-7','Buyer','DESK',1,10000,'Cancelled','example','2026-10-01','example','2026-10-02','Duplicate')""")
+                        details = json.dumps(dict(sku="DESK",name="Desk",unit="pcs",price=10000,units=2,hsn="9403",rate=1800))
+                        c.exec_driver_sql("""INSERT INTO org_bills VALUES
+                            ('home','INV-9','SO-9','2026-10-03',?,20000,12000,1800,1800,0,23600,'example')""",(details,))
+                    name = recovery.capture(original, folder)
+            finally:
+                original.dispose()
+            before = recovery.digest(folder / name)
+            path = recovery.recover(folder, name, key)
+            restored = db.engine_for("sqlite:///" + path.as_posix())
+            try:
+                db.migrate(restored)
+                db.migrate(restored)
+                with db.transaction(restored) as c:
+                    s = service.Scope(c,"home")
+                    item = catalog.finished(s)[0]
+                    self.assertEqual((item["on_hand"],item["booked"],item["available"]),(3,1,2))
+                    orders = {o["id"]:o for o in fulfilment.orders(s, {"role":"owner","login":"example"}, True)}
+                    self.assertEqual([m["id"] for m in orders["SO-9"]["moves"]], ["OLD-SO-9"])
+                    self.assertEqual(orders["SO-8"]["lines"][0]["remaining"],1)
+                    self.assertEqual(orders["SO-7"]["lines"][0]["remaining"],0)
+                    bill = office.bills(s)[0]
+                    self.assertEqual((bill["balance"],bill["details"]["lines"][0]["total"]),(23600,23600))
+                    self.assertEqual(c.exec_driver_sql("SELECT details FROM org_bills").scalar_one(),details)
+                self.assertEqual(recovery.digest(folder / name),before)
+            finally:
+                restored.dispose()
