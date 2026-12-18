@@ -81,7 +81,7 @@ with sync_playwright() as pw:
         expect(page.get_by_role("button",name="Add product")).to_have_count(0)
         click("New sales order")
         field("Customer").fill("Demo buyer")
-        field("Finished product").select_option(value="DESK-01")
+        page.get_by_role("combobox", name="Finished product", exact=True).select_option(value="DESK-01")
         field("Quantity").fill("5")
         shows("Total ₹502.50")
         click("Book order")

@@ -1286,7 +1286,7 @@ CHR-01,Aero task chair,Finished,pcs,Office,Revision A,0,,8950,4`,"csv"),sales:[
      const calc=()=>{$("subtotal").textContent="Total "+money(sum(lines,l=>l.qty*choices.find(p=>p.sku===l.sku).price))};
      $("lines").innerHTML=lines.map((l,i)=>{
        const p=choices.find(x=>x.sku===l.sku);
-       return `<div class="line"><div class="fields"><label>Finished product<select data-line="${i}">${choices.map(x=>`<option value="${x.sku}" ${x===p?"selected":lines.some(y=>y.sku===x.sku)?"disabled":""}>${esc(x.name)} · ${x.sku}</option>`).join("")}</select></label><label>Quantity<input type="number" min="1" max="${p.free}" required data-qty="${i}" value="${l.qty}"></label></div><div class="split"><small>${p.free} available · ${money(p.price)} each</small>${lines.length>1?`<button type="button" class="link" data-remove="${i}">Remove</button>`:""}</div></div>`;
+       return `<div class="line"><div class="fields"><label>Finished product<select aria-label="Finished product" data-line="${i}">${choices.map(x=>`<option value="${x.sku}" ${x===p?"selected":lines.some(y=>y.sku===x.sku)?"disabled":""}>${esc(x.name)} · ${x.sku}</option>`).join("")}</select></label><label>Quantity<input type="number" min="1" max="${p.free}" required data-qty="${i}" value="${l.qty}"></label></div><div class="split"><small>${p.free} available · ${money(p.price)} each</small>${lines.length>1?`<button type="button" class="link" data-remove="${i}">Remove</button>`:""}</div></div>`;
      }).join("");
      $("next").hidden=lines.length>=choices.length||lines.length>=50;
      $("lines").querySelectorAll("[data-line]").forEach(el=>el.onchange=()=>{lines[+el.dataset.line]={sku:el.value,qty:1};draw()});
