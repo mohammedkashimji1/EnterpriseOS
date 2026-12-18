@@ -485,6 +485,7 @@ export function Suppliers({
                     "Open",
                     "Overdue",
                     "Avg. days late",
+                    "Planning buffer",
                   ].map((s) => (
                     <th key={s}>{s}</th>
                   ))}
@@ -525,6 +526,12 @@ export function Suppliers({
                         ? (s.late_days / (s.completed - s.on_time)).toFixed(1)
                         : "—"}
                     </td>
+                    <td>
+                      {s.forecast?.buffer != null ? <>
+                        <strong>+{s.forecast.buffer} days</strong>
+                        <small>{s.forecast.checks} checks · {s.forecast.error_days}d average error vs {s.forecast.promised_error}d promised</small>
+                      </> : <small>{(s.forecast?.checks??0)<5?"More history needed":"Use promised date"}</small>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -563,6 +570,7 @@ export function Suppliers({
                   "Order",
                   "Supplier",
                   "Promised",
+                  "Expected by",
                   "Delivered in full",
                   "Delivery",
                   "Delay risk",
@@ -581,6 +589,7 @@ export function Suppliers({
                   </td>
                   <td>{o.supplier}</td>
                   <td>{day(o.due)}</td>
+                  <td>{o.expected?day(o.expected):"—"}</td>
                   <td>
                     {o.delivered
                       ? day(o.delivered) + (o.estimated ? " *" : "")
@@ -648,6 +657,12 @@ export function Suppliers({
             Scoring needs 20 eligible completed orders, at least three late,
             three on time and three from the same supplier. At least five
             historical checks must collectively beat the overall late rate.
+          </p>
+          <p>
+            An expected date adds the supplier’s median delay across up to 30 recent
+            completed deliveries. We start testing after five deliveries and display
+            dates only when at least five historical checks beat the promised date
+            on mean absolute error. Overdue orders show the actual delay instead.
           </p>
           {model.brier !== null && model.baseline !== null && (
             <p>

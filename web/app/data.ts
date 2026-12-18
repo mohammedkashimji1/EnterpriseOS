@@ -66,6 +66,7 @@ export type SupplyReport = {
     open: number;
     overdue: number;
     late_days: number;
+    forecast: {samples:number; checks:number; buffer:number|null; error_days:number|null; promised_error:number|null} | null;
   }[];
   deliveries: {
     id: string;
@@ -76,6 +77,7 @@ export type SupplyReport = {
     estimated: boolean;
     delay: number | null;
     risk: number | null;
+    expected: string | null;
   }[];
 };
 export type Stock = {
@@ -147,6 +149,9 @@ export type Sale = {
   moves: {
     id: string; kind: "Dispatch" | "Return"; reason: string; creator: string;
     stamp: string; lines: {sku: string; units: number}[];
+    dispatch: string | null; billed: boolean;
+    decision: "Pending" | "Damaged" | "Restocked" | null;
+    inspection_note: string | null; inspector: string | null; inspected_at: string | null;
   }[];
   state: "Booked" | "Partial" | "Dispatched" | "Cancelled";
   creator: string;

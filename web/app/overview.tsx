@@ -20,6 +20,7 @@ export function Overview({data,go}:{data:Workspace;go:(i:number)=>void}){
   const empty=!products.length && can("catalog");
   const actions:[number,string,number][]=[];
   if (pipeline) actions.push([15,can("dispatch")?"Orders to dispatch":"Awaiting dispatch",booked.length]);
+  if (can("dispatch")) actions.push([15,"Returns awaiting inspection",sales.flatMap(o=>o.moves).filter(m=>m.decision==="Pending").length]);
   if (can("stock")) actions.push([8,"Reserved production orders",reserved.length]);
   if (can("receive")) actions.push([1,"Deliveries past due",pending.filter(o=>o.due<data.today).length]);
   if (can("finance")) actions.push([4,"Invoices on hold",held],[10,"Batches awaiting costs",costs?.pending??0]);
@@ -41,8 +42,8 @@ export function Overview({data,go}:{data:Workspace;go:(i:number)=>void}){
   return <div className="stack commerce">
     {empty && <section className="panel start-box">
       <div><small>COMPANY SETUP</small><h2>Add your first product</h2>
-      <p>Start with a component for manufacturing or a finished product to sell. Record stock you already have when you create the SKU.</p></div>
-      <div className="actions"><button className="primary" onClick={()=>go(14)}><Plus/> Add products</button>
+      <p>Enter your products and opening stock, or upload a CSV, JSON or SQLite catalogue for {user.company}.</p></div>
+      <div className="actions"><button className="primary" onClick={()=>go(14)}><Plus/> Add or import products</button>
       <button onClick={()=>go(6)}><Users/>Invite team</button></div>
     </section>}
     <section className="stats overview-stats">{tiles.map(([Icon,title,number,sub,target])=>

@@ -416,7 +416,7 @@ type BilledLine = Amounts & {
   price: number; hsn: string; rate: number;
 };
 type CreditPreview = Amounts & {
-  movement: string; reason: string; lines: BilledLine[];
+  movement: string; reason: string; decision?: string; lines: BilledLine[];
 };
 type Credit = CreditPreview & {id: string; dated: string};
 type Bill = Amounts & {
@@ -425,6 +425,7 @@ type Bill = Amounts & {
   dated: string;
   balance: number;
   shipment: string;
+  dispatch: string | null;
   credits: Credit[];
   pending: CreditPreview[];
   refunds: {id:string; amount:number; dated:string; method:string}[];
@@ -442,21 +443,38 @@ type Bill = Amounts & {
     lines: BilledLine[];
   };
 };
+type OrderForBilling=Workspace["sales"][number];
+function openShipments(order:OrderForBilling) {
+  if(order.moves.some(m=>m.kind==="Return" && !m.dispatch)) return [];
+  return order.moves.filter(m=>m.kind==="Dispatch" && !m.billed);
+}
+function canBill(order:OrderForBilling) {
+  return order.state!=="Cancelled" && (!order.invoiced || openShipments(order).length>0);
+}
+function initialScope(order?:OrderForBilling) {
+  return order?.invoiced ? openShipments(order)[0]?.id ?? "" : "";
+}
+
 function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
-  const available = data.sales.filter(
-    (o) => o.state !== "Cancelled" && !o.invoiced,
-  );
+  const available = data.sales.filter(canBill);
   const [id, select] = useState(available[0]?.id ?? ""),
+    [shipment, choose] = useState(initialScope(available[0])),
     [rates, setRates] = useState<Record<string,string>>({}),
     [place, setPlace] = useState<string>(),
     [reverse, toggle] = useState(false);
   const sale = available.find((s) => s.id === id);
+  const options = sale ? openShipments(sale) : [];
+  const delivery = options.find(m=>m.id===shipment);
   const buyer = data.contacts.find(
     (c) => c.kind === "Customer" && c.name === sale?.customer,
   );
   const region = place ?? buyer?.region ?? "";
   const local = region.slice(0, 2) === seller.region.slice(0, 2);
-  const lines = sale?.lines ?? [];
+  const lines = (sale?.lines??[]).flatMap(line=>{
+    if(!delivery) return [line];
+    const sent=delivery.lines.find(m=>m.sku===line.sku);
+    return sent?[{...line,units:sent.units}]:[];
+  });
   const base = lines.reduce((a,l)=>a+l.units*(l.price??0),0);
   const tax = lines.reduce((sum,l)=>{
     const bps=Math.round(Number(rates[l.sku]||0)*100);
@@ -475,6 +493,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
           required
           onChange={(e) => {
             select(e.target.value);
+            choose(initialScope(available.find(o=>o.id===e.target.value)));
             setPlace(undefined);
             setRates({});
             toggle(false);
@@ -487,6 +506,18 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
           ))}
         </select>
       </label>
+      {options.length>0 && <label>Invoice coverage
+        <select name="dispatch" value={shipment} onChange={event=>{
+          choose(event.target.value);
+          setRates({});
+        }}>
+          {!sale?.invoiced && <option value="">Entire order · all quantities</option>}
+          {options.map(m=><option key={m.id} value={m.id}>
+            Dispatch {m.id} · {day(m.stamp)} · {m.lines.map(l=>l.sku+" × "+l.units).join(", ")}
+          </option>)}
+        </select>
+        <small>{shipment?"Each remaining delivery will need its own invoice.":"A whole-order invoice prevents separate billing for future shipments."}</small>
+      </label>}
       <input type="hidden" name="buyer_version" value={buyer?.version || 0} />
       {(!buyer?.address || !buyer.region) && (
         <p className="warning">
@@ -494,7 +525,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
           saving.
         </p>
       )}
-      {lines.map(l=><section key={id+"-"+l.sku} className="sale-entry">
+      {lines.map(l=><section key={JSON.stringify([id,shipment,l.sku])} className="sale-entry">
         <div className="split">
           <strong>{l.sku} · {num(l.units)} × {money(l.price??0)}</strong>
           <b>{money(l.units*(l.price??0))}</b>
@@ -569,7 +600,7 @@ function IssueFields({ data, seller }: { data: Workspace; seller: Contact }) {
       <small>
         Use the cost per unit from Finished goods or your opening records. Check
         the rate, place and details before saving. Issued records are locked.
-        This covers the full order, including any lines still waiting to ship. Ordinary domestic goods only.
+        {shipment?"This covers only the selected dispatch.":"This covers the full order, including any units awaiting dispatch."} Ordinary domestic goods only.
       </small>
     </>
   );
@@ -585,7 +616,7 @@ function PrintBill({ b, credit, close, reverse }: {
       <div className="office stack invoice">
         <div className="split">
           <strong>{day(document.dated)}</strong>
-          <span>Sales order {b.sale} · {b.shipment}</span>
+          <span>Sales order {b.sale} · {b.dispatch?"Dispatch "+b.dispatch:b.shipment}</span>
         </div>
         {credit && <div>
           <strong>Against {b.id} dated {day(b.dated)}</strong>
@@ -676,13 +707,13 @@ function GstExport({bills,today}:{bills: Bill[];today:string}) {
     };
     const rupees=(n:number)=>(n/100).toFixed(2);
     const rows: (string|number)[][] = [
-      ["Document type","Reference","Date","Original invoice","Seller GSTIN","Customer","Buyer GSTIN","Place of supply","Reverse charge","SKU","Item","HSN","Quantity","Unit","GST rate %","Taxable INR","CGST INR","SGST INR","UTGST INR","IGST INR","Total INR"],
+      ["Document type","Reference","Date","Original invoice","Seller GSTIN","Customer","Buyer GSTIN","Place of supply","Reverse charge","SKU","Item","HSN","Quantity","Unit","GST rate %","Taxable INR","CGST INR","SGST INR","UTGST INR","IGST INR","Total INR","Dispatch"],
       ...sales.flatMap(r=>r.lines.map(l=>{
         const d=r.source.details;
         const n=r.sign;
         return [n===1?"Invoice":"Credit note",r.id,r.dated,r.source.id,d.seller.gstin,d.buyer.name,d.buyer.gstin || "Unregistered",d.place,d.reverse_charge?"Yes":"No",l.sku,l.name,l.hsn,l.units*n,l.unit,l.rate/100,
           rupees(n*l.revenue),rupees(n*l.cgst),rupees(d.local_type==="SGST"?n*l.local_tax:0),
-          rupees(d.local_type==="UTGST"?n*l.local_tax:0),rupees(n*l.igst),rupees(n*l.total)];
+          rupees(d.local_type==="UTGST"?n*l.local_tax:0),rupees(n*l.igst),rupees(n*l.total),r.source.dispatch??""];
       }))
     ];
     const csv=rows.map(row=>row.map(field).join(",")).join("\r\n");
@@ -710,7 +741,7 @@ function Billing({ data, reload, go }: Props) {
     [unpaid, filter] = useState(false);
   if (!r) return loading;
   const seller = data.contacts.find((c) => c.kind === "Company");
-  const ready = data.sales.some((o) => !o.invoiced && o.state !== "Cancelled");
+  const ready = data.sales.some(canBill);
   const rows = r.filter((b) => !unpaid || b.balance > 0);
   const total = r.reduce((n,b)=>n+b.total-b.credits.reduce((a,c)=>a+c.total,0),0),
     due = r.reduce((n,b)=>n+Math.max(0,b.balance),0),
@@ -744,7 +775,7 @@ function Billing({ data, reload, go }: Props) {
           <div>Credit total<b>{money(c.total)}</b></div>
         </div>
         <strong>{b.balance<c.total?"Refund due":"Balance after credit"} {money(Math.abs(b.balance-c.total))}</strong>
-        <small>Stock was restored when the return was recorded. Issuing this credit is permanent. No money will be sent.</small>
+        <small>{c.decision==="Damaged"?"Damaged items remain outside available stock. Their cost stays in expenses.":"The items have been restocked."} Issuing this credit is permanent. No money will be sent.</small>
       </>
     });
   }
@@ -757,6 +788,7 @@ function Billing({ data, reload, go }: Props) {
       fields: <IssueFields data={data} seller={seller} />,
       body: (f) => ({
         sale: val(f, "sale"),
+        dispatch: val(f, "dispatch") || null,
         seller_version: seller!.version,
         buyer_version: +val(f, "buyer_version"),
         lines: f.getAll("sku").map((sku,i)=>({
@@ -887,7 +919,7 @@ function Billing({ data, reload, go }: Props) {
                   {b.id}
                 </button>
                 <small>
-                  {b.sale} · {day(b.dated)}
+                  {b.sale} · {day(b.dated)}{b.dispatch && " · "+b.dispatch}
                 </small>
                 {b.credits.map(c=><div key={c.id}>
                   <button className="link credit-link" onClick={()=>view(b,c)}>{c.id}</button>

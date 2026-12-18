@@ -286,106 +286,101 @@ function productEditor(data: Workspace, item?: Product): Editor {
 
 const header =
   "sku,name,kind,unit,category,description,opening,opening_cost_inr,price_inr,minimum";
-type Preview = { count: number; components: number; sample: Product[] };
-function ImportFields() {
+type Preview = { count: number; components: number; items: Product[]; destination: string };
+
+function ImportFields({ data }: {data: Workspace}) {
   const [preview, set] = useState<Preview>(),
     [error, fail] = useState(""),
     [content, save] = useState(""),
+    [source, format] = useState("csv"),
+    [q, filter] = useState(""),
     [busy, wait] = useState(false);
   async function choose(file?: File) {
     fail("");
     set(undefined);
     save("");
+    filter("");
     if (!file) return;
     wait(true);
     try {
-      if (file.size > 500000)
-        throw new Error("Choose a file smaller than 500 KB.");
-      const csv = await file.text();
-      set(
-        await api<Preview>("products/import", { content: csv, preview: true }),
-      );
-      save(csv);
+      const kind = /\.(db|sqlite|sqlite3)$/i.test(file.name) ? "sqlite"
+        : /\.json$/i.test(file.name) ? "json" : "csv";
+      format(kind);
+      if (!file.size) throw new Error("Choose a file with at least one product.");
+      if (file.size > (kind==="sqlite" ? 5000000 : 500000))
+        throw new Error("Choose a CSV or JSON up to 500 KB, or a SQLite file up to 5 MB.");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let raw = "";
+      if (kind==="sqlite") {
+        for (let i=0;i<bytes.length;i+=8192)
+          raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        raw=btoa(raw);
+      } else {
+        try {
+          raw=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+        } catch {
+          throw new Error("Save this file as UTF-8 CSV or JSON and try again.");
+        }
+      }
+      const result=await api<Preview>("products/import",{
+        content:raw, source:kind, preview:true, destination:data.user.org,
+      });
+      if(result.destination!==data.user.org) throw new Error("The company changed. Refresh before importing.");
+      set(result);
+      save(raw);
     } catch (e) {
-      fail(e instanceof Error ? e.message : "Could not read the CSV.");
+      fail(e instanceof Error ? e.message : "Could not read the file.");
     } finally {
       wait(false);
     }
   }
+  const visible=preview?.items.filter(item=>matches(q,item.sku,item.name,item.category))??[];
   return (
     <>
-      <a
-        className="template"
-        href={
-          "data:text/csv;charset=utf-8," + encodeURIComponent(header + "\r\n")
-        }
-        download="enterpriseos-products.csv"
-      >
-        <Download />
-        Download blank CSV template
-      </a>
-      <small>
-        Use Finished with a selling price, or Component with an opening unit
-        cost if you have stock. Use whole quantities and INR without currency
-        symbols. Leave unused amounts blank. Up to 500 new SKUs per file.
-      </small>
-      <label>
-        CSV file
-        <input
-          type="file"
-          accept=".csv,text/csv"
-          disabled={busy}
-          onChange={(e) => void choose(e.target.files?.[0])}
-        />
+      <section className="sale-entry">
+        <div><small>Import into</small><strong>{data.user.company}</strong></div>
+        <p>Only new products will be added. Your existing catalogue, orders and accounts stay intact.</p>
+        <a className="template" href={"data:text/csv;charset=utf-8,"+encodeURIComponent(header+"\r\n")}
+           download="enterpriseos-products.csv"><Download /> Download blank CSV template</a>
+        <details>
+          <summary>File formats and required fields</summary>
+          <p>Include SKU, name and kind. Finished products need price_inr. Components with opening stock need opening_cost_inr. Use whole units and rupees without currency symbols.</p>
+          <p>CSV and JSON files can be up to 500 KB. JSON accepts a product array or an object with a products array. SQLite files can be up to 5 MB and must have a plain products table. Use the template headings for all formats.</p>
+          <p>Import up to 500 products per file. For a different database, export its product columns to CSV. Exclude unrelated or confidential information.</p>
+        </details>
+      </section>
+      <label>Catalogue file
+        <input type="file" accept=".csv,.json,.sqlite,.sqlite3,.db" disabled={busy}
+          onChange={e=>void choose(e.target.files?.[0])}/>
       </label>
-      <input type="hidden" name="csv" value={content} />
-      {busy && <p>Checking rows…</p>}
+      <input type="hidden" name="content" value={content}/>
+      <input type="hidden" name="source" value={source}/>
+      {busy && <p role="status">Checking products…</p>}
       {error && <p role="alert">{error}</p>}
-      {preview && (
-        <>
-          <div>
-            <strong>{num(preview.count)} new products</strong>
-            <small>
-              {preview.components} components ·{" "}
-              {preview.count - preview.components} finished products · first{" "}
-              {preview.sample.length} shown
-            </small>
-          </div>
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>SKU</th>
-                  <th>Name</th>
-                  <th>Opening</th>
-                  <th>Unit cost / price</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.sample.map((p) => (
-                  <tr key={p.sku}>
-                    <td>{p.sku}</td>
-                    <td>{p.name}</td>
-                    <td>
-                      {p.opening} {p.unit}
-                    </td>
-                    <td>{money(p.price || p.opening_cost || 0)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <small>
-            Check opening figures before saving. Existing products will never be
-            overwritten.
-          </small>
-        </>
-      )}
-      <footer>
-        <button disabled={!preview || busy} className="primary">
-          Import products
-        </button>
-      </footer>
+      {preview && <>
+        <div>
+          <strong>{preview.count===1?"1 new product":num(preview.count)+" new products"}</strong>
+          <small>{preview.components} components · {preview.count-preview.components} finished products</small>
+        </div>
+        {preview.count>5 && <label>Search preview
+          <input type="search" value={q} onChange={event=>filter(event.target.value)} placeholder="Name, SKU or category"/>
+        </label>}
+        <div className="scroll product-preview">
+          <table>
+            <thead><tr><th>Product / SKU</th><th>Type</th><th>Opening</th><th>Unit cost / price</th></tr></thead>
+            <tbody>{visible.map(item=><tr key={item.sku}>
+              <td className="wrap">{item.name}<small>{item.sku} · {item.category}</small>{item.description && <small>{item.description}</small>}</td>
+              <td>{item.kind}</td>
+              <td>{num(item.opening)} {item.unit}<small>Min. {num(item.minimum)}</small></td>
+              <td>{money(item.price||item.opening_cost||0)}</td>
+            </tr>)}</tbody>
+          </table>
+          {!visible.length && <p>No matching products.</p>}
+        </div>
+        <label className="confirm-import"><input type="checkbox" required name="reviewed"/>
+          I checked all {num(preview.count)} products and the destination company.</label>
+      </>}
+      <footer><button disabled={!preview||busy} className="primary">Import products</button></footer>
     </>
   );
 }
@@ -512,12 +507,12 @@ export function Products({ data, reload }: Props) {
                     title: "Import products",
                     path: "products/import",
                     message: "Products imported",
-                    body: <ImportFields />,
-                    payload: (f) => ({ content: f.get("csv"), preview: false }),
+                    body: <ImportFields data={data} />,
+                    payload: (f) => ({ content: f.get("content"), source: f.get("source"), destination: data.user.org, preview: false }),
                   })
                 }
               >
-                <Upload /> Import CSV
+                <Upload /> Upload catalogue
               </button>
               <button
                 className="primary"
@@ -599,7 +594,7 @@ export function Products({ data, reload }: Props) {
             {data.products.length
               ? "No matching products."
               : edit
-                ? "Add your first product or import a CSV to get started."
+                ? "Add a product or upload your CSV, JSON or SQLite catalogue."
                 : "No products are listed for your role yet."}
           </div>
         )}
@@ -669,14 +664,42 @@ function SaleFields({ products, data }: { products: Product[]; data: Workspace }
 }
 
 function MoveFields({o,returns}:{o:Sale;returns:boolean}) {
-  const max = o.lines.map(l=>returns?l.sent-l.returned:l.remaining);
+  const legacy = o.moves.some(m=>m.kind==="Return" && !m.dispatch);
+  const sources = o.moves.filter(m=>m.kind==="Dispatch").map(m=>{
+    const limits = o.lines.map(l=>{
+      const sent = m.lines.find(line=>line.sku===l.sku)?.units??0;
+      const claimed = o.moves.filter(r=>r.dispatch===m.id)
+        .reduce((n,r)=>n+(r.lines.find(line=>line.sku===l.sku)?.units??0),0);
+      return Math.min(l.sent-l.returned,sent-claimed);
+    });
+    return {id:m.id,stamp:m.stamp,limits};
+  }).filter(s=>s.limits.some(n=>n>0));
+  const [source,pick]=useState(legacy?"":sources[0]?.id??"");
+  const [hold,setHold]=useState(false);
+  const dispatch=sources.find(m=>m.id===source);
+  const max = returns ? (dispatch?.limits??o.lines.map(l=>l.sent-l.returned)) : o.lines.map(l=>l.remaining);
   const [qty,set] = useState(max.map(n=>returns?"0":String(n)));
   const [ref]=useState(()=>(returns?"RET-":"DSP-")+crypto.randomUUID().slice(0,8).toUpperCase());
   const total=qty.reduce((sum,x)=>sum+Number(x),0);
   return <>
     <div><h2>{o.customer}</h2>
-      <p>{returns?"Record only resellable goods received back from this customer. Finance issues credits separately.":"Enter the quantities leaving stock now. Set a line to zero to ship it later."}</p>
+      <p>{returns?"Record the units received from this shipment. Separate damaged or uncertain goods from resellable items.":"Enter the quantities leaving stock now. Set a line to zero to ship it later."}</p>
     </div>
+    {returns && !legacy && <label>Original dispatch
+      <select name="dispatch" required value={source} onChange={event=>{
+        pick(event.target.value);
+        set(o.lines.map(()=>"0"));
+      }}>
+        {sources.map(m=><option key={m.id} value={m.id}>{m.id} · {day(m.stamp)}</option>)}
+      </select>
+    </label>}
+    {returns && <label>Condition
+      <select name="condition" value={hold?"hold":"good"} onChange={event=>setHold(event.target.value==="hold")}>
+        <option value="good">Saleable · restore to stock now</option>
+        <option value="hold">Damaged or uncertain · hold for inspection</option>
+      </select>
+      <small>{hold?"Stock and customer credit will wait for inspection.":"Confirm that every item can be sold again. Credits are issued separately."}</small>
+    </label>}
     <label>{returns?"Return reference":"Dispatch reference"}
       <input name="ref" {...code} defaultValue={ref} />
     </label>
@@ -701,14 +724,37 @@ function movement(o:Sale,returns=false):Editor {
   return {
     title:(returns?"Customer return · ":"Dispatch · ")+o.id,
     path:"sales/"+o.id+(returns?"/returns":"/dispatch"),
-    message: o.id + (returns?" · Returned units added to stock":" · Dispatch recorded"),
+    message: o.id + (returns?" · Return recorded":" · Dispatch recorded"),
     body:<MoveFields o={o} returns={returns} />,
     payload:f=>({
       id:orderKey(str(f,"ref")),
       expected_moves:o.moves.length,
       lines:o.lines.map((l,i)=>({sku:l.sku,units:Number(str(f,"qty-"+i))})).filter(l=>l.units>0),
-      ...(returns?{reason:str(f,"reason")}:{})
+      ...(returns?{reason:str(f,"reason"),dispatch:str(f,"dispatch")||null,inspect:str(f,"condition")==="hold"}:{})
     })
+  };
+}
+
+function inspection(o:Sale,m:Sale["moves"][number]):Editor {
+  return {
+    title:"Inspect return · "+m.id,
+    path:"sales/"+o.id+"/returns/"+m.id+"/inspect",
+    message:"Inspection completed for "+m.id,
+    payload:f=>({decision:str(f,"decision"),note:str(f,"note")}),
+    body:<>
+      <h2>{o.id} · {o.customer}</h2>
+      <p>{m.lines.map(l=>num(l.units)+" × "+l.sku).join(", ")} · {m.reason}</p>
+      <label>Inspection result
+        <select name="decision" defaultValue="" required>
+          <option value="" disabled>Select a result</option>
+          <option value="Restocked">Saleable · restore all units</option>
+          <option value="Damaged">Damaged · keep all units out of stock</option>
+        </select>
+      </label>
+      <label>Inspection note<input name="note" required maxLength={80}/></label>
+      <small>The decision applies to this entire return and cannot be changed. Finance can then issue the credit.</small>
+      <footer><button className="primary">Save inspection</button></footer>
+    </>
   };
 }
 
@@ -733,11 +779,21 @@ export function Sales({data,reload,go}:Props & {go:(view:number)=>void}) {
   const can=(s:string)=>data.user.permissions.includes(s);
   const available=products.some(p=>p.available>0);
   const prices=can("sell")||can("finance");
+  const checks=data.sales.flatMap(o=>o.moves.filter(m=>m.decision==="Pending").map(m=>({o,m})));
   const rows=data.sales.filter(o=>
     (state==="All orders" || (state==="With returns"?o.lines.some(l=>l.returned>0):o.state===state)) &&
     matches(q,o.id,o.customer,o.creator,...o.lines.map(l=>l.sku),...o.moves.map(m=>m.id)));
   return <div className="stack commerce">
     {notice}
+    {checks.length>0 && can("dispatch") && <section className="panel padded">
+      <h2>Returns awaiting inspection</h2>
+      {checks.map(({o,m})=><div key={m.id} className="split credit-entry">
+        <div><strong>{o.id} · {o.customer}</strong>
+          <small>{m.id} · {m.lines.map(l=>num(l.units)+" × "+l.sku).join(", ")} · {m.reason}</small>
+        </div>
+        <button onClick={()=>open(inspection(o,m))}>Inspect return</button>
+      </div>)}
+    </section>}
     {can("sell") && !available && <section className="panel padded">
       <h2>No finished stock available</h2>
       <p>{can("catalog")?"Add a finished product with opening stock or match it to a completed model.":"Ask your manager to add stock or complete a build."}</p>
@@ -772,6 +828,9 @@ export function Sales({data,reload,go}:Props & {go:(view:number)=>void}) {
               {o.moves.map(m=><div key={m.id}><strong>{m.kind} · {m.id}</strong>
                 <small>{m.lines.map(l=>num(l.units)+" × "+l.sku).join(", ")}</small>
                 <small>{day(m.stamp)} · {m.creator}</small>{m.reason && <small>{m.reason}</small>}
+                {m.kind==="Return" && <small>{m.dispatch && m.dispatch+" · "}{m.decision??"Restocked"}</small>}
+                {m.inspector && <small>{m.inspector} · {m.inspected_at && day(m.inspected_at)} · {m.inspection_note}</small>}
+                {m.kind==="Dispatch" && m.billed && <small>Invoiced</small>}
               </div>)}
             </details>}
           </td>
@@ -784,7 +843,7 @@ export function Sales({data,reload,go}:Props & {go:(view:number)=>void}) {
           {prices && <td>{money(o.lines.reduce((a,l)=>a+l.units*(l.price??0),0))}</td>}
           <td className="wrap">
             <span className={"tag "+(o.state==="Booked"?"Ready":o.state==="Dispatched"?"Approved":"Awaiting")}><i />{o.state}</span>
-            {o.invoiced && <small>Invoiced</small>}
+            {o.invoiced && <small>{o.moves.some(m=>m.kind==="Dispatch"&&!m.billed)?"Unbilled shipment":"Invoiced"}</small>}
             {o.lines.some(l=>l.returned>0) && <small>Goods returned</small>}
             <small>{o.note}</small>
           </td>

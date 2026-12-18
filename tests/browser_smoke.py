@@ -330,6 +330,89 @@ def fulfilment(page):
     print("Multi-product dispatch, return, credit and refund passed")
 
 
+def own_catalogue(page):
+    import sqlite3
+
+    page.set_viewport_size({"width": 1280, "height": 820})
+    button(page, "Workspace").click()
+    page.get_by_label("New company").fill("Independent shop")
+    expect(page.locator("select[name=examples]")).to_have_value("no")
+    button(page, "Create company").click()
+    button(page, "Add or import products").click()
+    expect(page.get_by_text("0 of 0 products", exact=False)).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    products = [("catalogue.json", "Brass", b'{"products":[{"sku":"BRS","name":"Brass","kind":"Component","opening":5,"unit_cost":50}]}')]
+    if hasattr(sqlite3.Connection, "serialize"):
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("CREATE TABLE products(sku TEXT, name TEXT, kind TEXT)")
+            conn.execute("INSERT INTO products VALUES('FAB','Fabric','Component')")
+            conn.commit()
+            products.append(("catalogue.db", "Fabric", conn.serialize()))
+        finally:
+            conn.close()
+    for filename, name, data in products:
+        button(page, "Upload catalogue").click()
+        page.locator("input[type=file]").set_input_files({
+            "name": filename, "mimeType": "application/octet-stream", "buffer": data,
+        })
+        expect(page.locator(".product-preview")).to_contain_text(name)
+        expect(page.locator("dialog")).to_contain_text("Independent shop")
+        assert page.locator("dialog").evaluate("d=>d.scrollWidth<=d.clientWidth")
+        page.locator("input[name=reviewed]").check()
+        button(page, "Import products").click()
+        expect(page.get_by_text(name, exact=True)).to_be_visible()
+    page.reload()
+    button(page, "Products").click()
+    for _, name, _ in products:
+        expect(page.get_by_text(name, exact=True)).to_be_visible()
+    print("Empty company and mobile catalogue uploads passed")
+
+
+def delivery_billing(page):
+    button(page, "Sales orders").click()
+    button(page, "New sales order").click()
+    page.get_by_label("Sales order number").fill("SO-904")
+    page.get_by_label("Customer name").fill("Demo buyer")
+    page.locator('dialog select[name="sku"]').select_option("SEAT-8")
+    page.get_by_label("Order quantity").fill("2")
+    button(page, "Book order").click()
+    row = page.get_by_role("row").filter(has_text="SO-904")
+    for reference in ("DSP-A", "DSP-B"):
+        row.get_by_role("button", name="Dispatch", exact=True).click()
+        page.get_by_label("Dispatch reference").fill(reference)
+        page.get_by_label("Dispatch SEAT-8", exact=True).fill("1")
+        button(page, "Confirm dispatch").click()
+        expect(row.locator(".tag")).to_have_text("Partial" if reference=="DSP-A" else "Dispatched")
+    row.get_by_role("button", name="Record return").click()
+    page.locator("dialog select[name=dispatch]").select_option("DSP-B")
+    page.locator("dialog select[name=condition]").select_option("hold")
+    page.get_by_label("Return SEAT-8", exact=True).fill("1")
+    page.get_by_label("Return reason").fill("Inspect upholstery")
+    button(page, "Confirm return").click()
+    button(page, "Inspect return").click()
+    page.locator("dialog select[name=decision]").select_option("Damaged")
+    page.get_by_label("Inspection note").fill("Torn cover")
+    button(page, "Save inspection").click()
+    expect(button(page, "Inspect return")).to_have_count(0)
+    button(page, "GST invoices").click()
+    for reference in ("DSP-A", "DSP-B"):
+        button(page, "New invoice").click()
+        page.locator("dialog select[name=sale]").select_option("SO-904")
+        page.locator("dialog select[name=dispatch]").select_option(reference)
+        page.get_by_label("HSN code").fill("9403")
+        page.get_by_label("GST rate (%)").fill("5")
+        page.get_by_label("Verified unit cost").fill("450")
+        button(page, "Record invoice").click()
+        expect(page.get_by_role("row").filter(has_text=reference)).to_contain_text("₹1,050")
+    button(page, "Review credit").click()
+    expect(page.locator("dialog")).to_contain_text("Damaged items")
+    button(page, "Issue credit note").click()
+    expect(page.get_by_role("row").filter(has_text="DSP-B")).to_contain_text("Settled")
+    expect(page.get_by_role("row").filter(has_text="DSP-A")).to_contain_text("Unpaid")
+    print("Shipment billing and inspection passed")
+
+
 def commerce(page):
     from backend.catalog import HEADER
 
@@ -343,7 +426,7 @@ def commerce(page):
     page.get_by_label("Minimum stock").fill("2")
     button(page, "Save product").click()
     expect(page.get_by_text("Oak desk", exact=True)).to_be_visible()
-    button(page, "Import CSV").click()
+    button(page, "Upload catalogue").click()
     page.locator("input[type=file]").set_input_files(
         {
             "name": "items.csv",
@@ -351,6 +434,7 @@ def commerce(page):
             "buffer": (HEADER + "\nWD,Wood,Component,pcs,Materials,,4,200,,1").encode(),
         }
     )
+    page.locator("input[name=reviewed]").check()
     button(page, "Import products").click()
     expect(page.get_by_text("Wood", exact=True)).to_be_visible()
     part = page.get_by_role("row").filter(has_text="Oak desk")
@@ -365,6 +449,7 @@ def commerce(page):
     button(page, "Close").click()
     office(page)
     fulfilment(page)
+    delivery_billing(page)
     button(page, "Employees").click()
     invitations = {}
     for role in ("sales", "factory"):
@@ -451,6 +536,7 @@ def main():
             offline(page)
             print("Offline manufacturing workflow passed")
             signed_in(page, "http://127.0.0.1:" + str(sock.getsockname()[1]), key)
+            own_catalogue(page)
             commerce(page)
             assert not errors, errors
             print(
