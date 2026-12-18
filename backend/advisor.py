@@ -128,7 +128,7 @@ def answer(s, u, q):
             ]
         )
     elif key == "receivables":
-        unpaid = [b for b in office.bills(s) if b["balance"]]
+        unpaid = [b for b in office.bills(s) if b["balance"] > 0]
         lines.append(
             f"{len(unpaid)} open invoices · {rupees(sum(b['balance'] for b in unpaid))} due"
         )
@@ -168,7 +168,7 @@ def answer(s, u, q):
         if key == "sales":
             states = Counter(o["state"] for o in data["sales"])
             lines.append(
-                f"{states['Booked']} awaiting dispatch, {states['Dispatched']} dispatched and {states['Cancelled']} cancelled."
+                f"{states['Booked'] + states['Partial']} awaiting dispatch, {states['Dispatched']} dispatched and {states['Cancelled']} cancelled."
             )
             if u["role"] == "sales":
                 lines.append("Only your orders are included.")

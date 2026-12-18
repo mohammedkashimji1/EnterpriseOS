@@ -5,12 +5,12 @@ import io
 import re
 from typing import Annotated, Literal
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 from pydantic import Field, StringConstraints, ValidationError, model_validator
 
-from . import access, production, valuation
+from . import access, fulfilment, production, valuation
 from .contracts import Code, Confirm, Model, Name, Priced, Reversal
-from .service import Conflict, Missing, now, rows, run
+from .service import Conflict, Missing, rows, run
 
 Count = Annotated[int, Field(strict=True, ge=0, le=1_000_000)]
 Amount = Annotated[int, Field(strict=True, ge=0, le=100_000_000)]
@@ -63,10 +63,10 @@ FINISHED = """SELECT c.sku,c.name,c.unit,c.price,c.minimum,c.category,c.descript
     COALESCE((SELECT SUM(d.delta) FROM org_counts d WHERE d.org=c.org AND d.sku=c.sku),0) AS adjustment,
     COALESCE((SELECT SUM(b.quantity) FROM org_builds b WHERE b.org=c.org
         AND b.model=c.name AND b.state='Completed'),0) AS built,
-    COALESCE((SELECT SUM(a.units) FROM org_sales a WHERE a.org=c.org
+    COALESCE((SELECT SUM(a.units-a.sent) FROM sale_progress a WHERE a.org=c.org
         AND a.sku=c.sku AND a.state='Booked'),0) AS booked,
-    COALESCE((SELECT SUM(a.units) FROM org_sales a WHERE a.org=c.org
-        AND a.sku=c.sku AND a.state='Dispatched'),0) AS dispatched
+    COALESCE((SELECT SUM(a.sent-a.returned) FROM sale_progress a WHERE a.org=c.org
+        AND a.sku=c.sku AND a.state<>'Cancelled'),0) AS dispatched
     FROM org_catalog c WHERE c.org=:org AND c.kind='Finished'"""
 
 
@@ -110,20 +110,7 @@ def enrich(s, u, data):
     data["products"] = items
     data["sales"] = []
     if {"sell", "finance", "dispatch"} & rights:
-        fields = """id,sku,customer,units,state,creator,created_at,updated_at,updated_by,note,
-            EXISTS(SELECT 1 FROM org_bills b WHERE b.org=org_sales.org AND b.sale=org_sales.id) AS invoiced"""
-        if {"sell", "finance"} & rights:
-            fields += ",price"
-        condition = " AND creator=:login" if u["role"] == "sales" else ""
-        data["sales"] = rows(
-            s,
-            "SELECT "
-            + fields
-            + " FROM org_sales WHERE org=:org"
-            + condition
-            + " ORDER BY updated_at DESC,id",
-            login=u["login"],
-        )
+        data["sales"] = fulfilment.orders(s, u, bool({"sell", "finance"} & rights))
     if "finance" in rights:
         goods = valuation.register(s, True)
         data["costs"] = {
@@ -188,68 +175,6 @@ def save_product(s, u, doc):
         )
     access.event(s, u, "Product updated" if old else "Product added", doc.sku)
     return {"sku": doc.sku, "version": doc.version + 1}
-
-
-def book(s, u, doc):
-    production.lock(s)
-    found = finished(s, doc.sku)
-    if not found:
-        raise Missing("Choose a finished product.")
-    item = found[0]
-    if doc.price != item["price"]:
-        raise Conflict("Selling price changed. Refresh before booking.")
-    if doc.units > item["available"]:
-        raise Conflict(
-            f"Only {item['available']} units are available. Refresh before booking."
-        )
-    if "\x00" in doc.customer:
-        raise Conflict("Check customer name.")
-    run(
-        s,
-        """INSERT INTO org_sales(org,id,customer,sku,units,price,state,creator,created_at,updated_by,updated_at)
-            VALUES(:org,:id,:customer,:sku,:units,:price,'Booked',:login,:stamp,:login,:stamp)""",
-        login=u["login"],
-        stamp=now(),
-        **doc.model_dump(),
-    )
-    access.event(s, u, "Sale booked", doc.id)
-    return {"id": doc.id, "state": "Booked"}
-
-
-def change(s, u, sid, state, note=""):
-    production.lock(s)
-    row = (
-        run(
-            s, "SELECT state,creator FROM org_sales WHERE org=:org AND id=:sid", sid=sid
-        )
-        .mappings()
-        .first()
-    )
-    if not row:
-        raise Missing("Sales order not found.")
-    if u["role"] == "sales" and row["creator"] != u["login"]:
-        raise HTTPException(403, "Only your own bookings can be cancelled.")
-    if (
-        state == "Cancelled"
-        and run(
-            s, "SELECT 1 FROM org_bills WHERE org=:org AND sale=:sid", sid=sid
-        ).first()
-    ):
-        raise Conflict("An invoiced sale cannot be cancelled.")
-    if row["state"] != "Booked":
-        raise Conflict("This order is already closed.")
-    run(
-        s,
-        """UPDATE org_sales SET state=:state,updated_by=:login,updated_at=:stamp,note=:note
-        WHERE org=:org AND id=:sid""",
-        state=state,
-        login=u["login"],
-        stamp=now(),
-        sid=sid,
-        note=note,
-    )
-    access.event(s, u, "Sale " + state.lower(), sid)
-    return {"id": sid, "state": state}
 
 
 class ImportFile(Model):
@@ -366,16 +291,28 @@ def install(api):
             return save_product(s, u, doc)
 
     @api.post("/api/sales", tags=["Sales"], status_code=201)
-    def create(doc: Sale, request: Request):
+    def create(doc: Sale | fulfilment.Sale, request: Request):
         with access.authorized(request, "sell", True) as (s, u):
-            return book(s, u, doc)
+            production.lock(s)
+            if isinstance(doc, Sale):
+                doc = fulfilment.Sale(
+                    id=doc.id,
+                    customer=doc.customer,
+                    lines=[Priced(sku=doc.sku, price=doc.price, units=doc.units)],
+                )
+            return fulfilment.book(s, u, doc, finished(s))
 
     @api.post("/api/sales/{sid}/cancel", tags=["Sales"])
     def cancel(sid: Code, doc: Reversal, request: Request):
         with access.authorized(request, "sell", True) as (s, u):
-            return change(s, u, sid, "Cancelled", doc.reason)
+            return fulfilment.record(s, u, sid, "Cancel", doc)
 
     @api.post("/api/sales/{sid}/dispatch", tags=["Sales"])
-    def dispatch(sid: Code, doc: Confirm, request: Request):
+    def dispatch(sid: Code, doc: fulfilment.Movement | Confirm, request: Request):
         with access.authorized(request, "dispatch", True) as (s, u):
-            return change(s, u, sid, "Dispatched")
+            return fulfilment.record(s, u, sid, "Dispatch", doc)
+
+    @api.post("/api/sales/{sid}/returns", tags=["Sales"], status_code=201)
+    def customer_return(sid: Code, doc: fulfilment.CustomerReturn, request: Request):
+        with access.authorized(request, "dispatch", True) as (s, u):
+            return fulfilment.record(s, u, sid, "Return", doc)

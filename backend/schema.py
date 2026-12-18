@@ -284,3 +284,61 @@ FINANCE = [
     "ALTER TABLE org_payroll ADD COLUMN deduction_rate INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE org_payroll ADD COLUMN rate_amount BIGINT NOT NULL DEFAULT 0",
 ]
+
+# Migration 10. Keep the old header and invoice references intact. Line rows
+# own the quantities and locked prices for both historical and new sales.
+FULFILMENT = [
+    """CREATE TABLE org_sale_lines (
+        org TEXT NOT NULL, sale TEXT NOT NULL, position INTEGER NOT NULL,
+        sku TEXT NOT NULL, units INTEGER NOT NULL CHECK(units>0),
+        price BIGINT NOT NULL CHECK(price>0),
+        PRIMARY KEY(org,sale,sku), UNIQUE(org,sale,position),
+        FOREIGN KEY(org,sale) REFERENCES org_sales(org,id),
+        FOREIGN KEY(org,sku) REFERENCES org_catalog(org,sku))""",
+    """INSERT INTO org_sale_lines SELECT org,id,1,sku,units,price FROM org_sales""",
+    """CREATE TABLE org_movements (
+        org TEXT NOT NULL, id TEXT NOT NULL, sale TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('Dispatch','Return')),
+        reason TEXT NOT NULL, creator TEXT NOT NULL, stamp TEXT NOT NULL,
+        PRIMARY KEY(org,id), UNIQUE(org,id,sale),
+        FOREIGN KEY(org,sale) REFERENCES org_sales(org,id),
+        FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    """CREATE TABLE org_movement_lines (
+        org TEXT NOT NULL, movement TEXT NOT NULL, sale TEXT NOT NULL,
+        sku TEXT NOT NULL, units INTEGER NOT NULL CHECK(units>0),
+        PRIMARY KEY(org,movement,sku),
+        FOREIGN KEY(org,movement,sale) REFERENCES org_movements(org,id,sale),
+        FOREIGN KEY(org,sale,sku) REFERENCES org_sale_lines(org,sale,sku))""",
+    """INSERT INTO org_movements SELECT org,'OLD-'||id,id,'Dispatch','',updated_by,updated_at
+        FROM org_sales WHERE state='Dispatched'""",
+    """INSERT INTO org_movement_lines SELECT org,'OLD-'||id,id,sku,units
+        FROM org_sales WHERE state='Dispatched'""",
+    "CREATE INDEX movements_by_sale ON org_movement_lines(org,sale,sku)",
+    "CREATE INDEX lines_by_sku ON org_sale_lines(org,sku)",
+    """CREATE VIEW sale_progress AS
+       SELECT l.org,l.sale,l.position,l.sku,l.units,l.price,s.state,s.creator,
+              COALESCE(x.sent,0) AS sent,COALESCE(x.returned,0) AS returned
+       FROM org_sale_lines l JOIN org_sales s ON s.org=l.org AND s.id=l.sale
+       LEFT JOIN (
+           SELECT i.org,i.sale,i.sku,
+             SUM(CASE WHEN m.kind='Dispatch' THEN i.units ELSE 0 END) AS sent,
+             SUM(CASE WHEN m.kind='Return' THEN i.units ELSE 0 END) AS returned
+           FROM org_movement_lines i JOIN org_movements m
+             ON m.org=i.org AND m.id=i.movement
+           GROUP BY i.org,i.sale,i.sku
+       ) x ON x.org=l.org AND x.sale=l.sale AND x.sku=l.sku""",
+    """CREATE TABLE org_customer_credits (
+       org TEXT NOT NULL, id TEXT NOT NULL, bill TEXT NOT NULL, movement TEXT NOT NULL,
+       dated TEXT NOT NULL, details TEXT NOT NULL, revenue BIGINT NOT NULL CHECK(revenue>0),
+       cost BIGINT NOT NULL CHECK(cost>=0), cgst BIGINT NOT NULL, local_tax BIGINT NOT NULL,
+       igst BIGINT NOT NULL, total BIGINT NOT NULL CHECK(total>0), creator TEXT NOT NULL,
+       PRIMARY KEY(org,id), UNIQUE(org,movement),
+       FOREIGN KEY(org,bill) REFERENCES org_bills(org,id),
+       FOREIGN KEY(org,movement) REFERENCES org_movements(org,id),
+       FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+    """CREATE TABLE org_refunds (
+       org TEXT NOT NULL, id TEXT NOT NULL, bill TEXT NOT NULL, dated TEXT NOT NULL,
+       amount BIGINT NOT NULL CHECK(amount>0), method TEXT NOT NULL, creator TEXT NOT NULL,
+       PRIMARY KEY(org,id), FOREIGN KEY(org,bill) REFERENCES org_bills(org,id),
+       FOREIGN KEY(org,creator) REFERENCES membership(org,login))""",
+]

@@ -1,0 +1,244 @@
+"""Atomic orders and auditable outbound and inbound movements of finished products."""
+
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import Field, model_validator
+
+from . import access, production
+from .contracts import Code, Model, Name, Part, Priced
+from .service import Conflict, Missing, now, rows, run
+
+
+class Sale(Model):
+    id: Code
+    customer: Name
+    lines: list[Priced] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if len({line.sku for line in self.lines}) != len(self.lines):
+            raise ValueError("Combine repeated products into a single line.")
+        return self
+
+
+class Movement(Model):
+    id: Code
+    lines: list[Part] = Field(min_length=1, max_length=20)
+    expected_moves: int | None = Field(default=None, strict=True, ge=0)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if len({line.sku for line in self.lines}) != len(self.lines):
+            raise ValueError("Enter each product once.")
+        return self
+
+
+class CustomerReturn(Movement):
+    reason: Name
+
+
+def orders(s, user, prices):
+    own = user["role"] == "sales"
+    condition = " AND s.creator=:login" if own else ""
+    data = rows(
+        s,
+        """SELECT s.id,s.customer,s.state,s.creator,s.created_at,s.updated_at,
+        s.updated_by,s.note, EXISTS(SELECT 1 FROM org_bills b WHERE b.org=s.org AND b.sale=s.id) AS invoiced
+        FROM org_sales s WHERE s.org=:org"""
+        + condition
+        + " ORDER BY s.updated_at DESC,s.id",
+        login=user["login"],
+    )
+    by_id = {o["id"]: o for o in data}
+    for o in data:
+        o.update(lines=[], moves=[])
+    fields = "s.sale,s.sku,s.units,s.sent,s.returned" + (",s.price" if prices else "")
+    for line in rows(
+        s,
+        "SELECT "
+        + fields
+        + " FROM sale_progress s WHERE s.org=:org"
+        + condition
+        + " ORDER BY s.sale,s.position",
+        login=user["login"],
+    ):
+        parent = by_id[line.pop("sale")]
+        line["remaining"] = (
+            0 if parent["state"] == "Cancelled" else line["units"] - line["sent"]
+        )
+        parent["lines"].append(line)
+    movements = {}
+    for row in rows(
+        s,
+        """SELECT m.id,m.sale,m.kind,m.stamp,m.creator,m.reason,i.sku,i.units
+        FROM org_movements m JOIN org_movement_lines i ON m.org=i.org AND m.id=i.movement
+        JOIN org_sales s ON s.org=m.org AND s.id=m.sale WHERE m.org=:org"""
+        + condition
+        + " ORDER BY m.stamp DESC,m.id,i.sku",
+        login=user["login"],
+    ):
+        movement_id = row["id"]
+        line = dict(sku=row.pop("sku"), units=row.pop("units"))
+        if movement_id not in movements:
+            parent = by_id[row.pop("sale")]
+            row["lines"] = []
+            movements[movement_id] = row
+            parent["moves"].append(row)
+        movements[movement_id]["lines"].append(line)
+    for o in data:
+        if o["state"] == "Booked" and o["moves"]:
+            o["state"] = "Partial"
+        # Preserve the v0.7 shape for clients reading single-product orders.
+        if len(o["lines"]) == 1:
+            for field in ("sku", "units", "price"):
+                if field in o["lines"][0]:
+                    o[field] = o["lines"][0][field]
+    return data
+
+
+def book(s, user, doc, inventory):
+    if "\x00" in doc.customer:
+        raise Conflict("Check customer name.")
+    products = {p["sku"]: p for p in inventory}
+    for line in doc.lines:
+        item = products.get(line.sku)
+        if not item:
+            raise Missing("Choose a finished product.")
+        if line.price != item["price"]:
+            raise Conflict(f"{line.sku} price changed. Refresh before booking.")
+        if line.units > item["available"]:
+            raise Conflict(
+                f"Only {item['available']} units of {line.sku} are available."
+            )
+    stamp = now()
+    # The existing header retains first-line fields to preserve old foreign keys.
+    run(
+        s,
+        """INSERT INTO org_sales(org,id,customer,sku,units,price,state,creator,created_at,updated_by,updated_at)
+        VALUES(:org,:id,:customer,:sku,:units,:price,'Booked',:login,:stamp,:login,:stamp)""",
+        id=doc.id,
+        customer=doc.customer,
+        login=user["login"],
+        stamp=stamp,
+        **doc.lines[0].model_dump(),
+    )
+    for pos, line in enumerate(doc.lines, 1):
+        run(
+            s,
+            "INSERT INTO org_sale_lines VALUES(:org,:sale,:pos,:sku,:units,:price)",
+            sale=doc.id,
+            pos=pos,
+            **line.model_dump(),
+        )
+    access.event(s, user, "Sale booked", doc.id)
+    return {"id": doc.id, "state": "Booked"}
+
+
+def record(s, user, sid, kind, doc):
+    production.lock(s)
+    sale = run(
+        s, "SELECT state,creator FROM org_sales WHERE org=:org AND id=:id", id=sid
+    ).first()
+    if not sale:
+        raise Missing("Sales order not found.")
+    if user["role"] == "sales" and sale.creator != user["login"]:
+        raise HTTPException(403, "Only your own bookings can be cancelled.")
+    if sale.state == "Cancelled":
+        raise Conflict("This order is cancelled.")
+    n = run(
+        s, "SELECT COUNT(*) FROM org_movements WHERE org=:org AND sale=:sid", sid=sid
+    ).scalar_one()
+    stamp = now()
+    note = ""
+    if kind == "Cancel":
+        if (
+            n
+            or run(
+                s, "SELECT 1 FROM org_bills WHERE org=:org AND sale=:sid", sid=sid
+            ).first()
+        ):
+            raise Conflict("A shipped or invoiced order cannot be cancelled.")
+        state = "Cancelled"
+        note = doc.reason
+    else:
+        stock = {
+            line["sku"]: line
+            for line in rows(
+                s,
+                "SELECT sku,units,sent,returned FROM sale_progress WHERE org=:org AND sale=:sid",
+                sid=sid,
+            )
+        }
+        if kind == "Dispatch" and sale.state == "Dispatched":
+            raise Conflict("This order is fully dispatched.")
+        if not isinstance(doc, Movement):
+            if n:
+                raise Conflict("Select remaining quantities for this order.")
+            doc = Movement(
+                id="D-" + uuid4().hex[:24].upper(),
+                lines=[Part(sku=p["sku"], units=p["units"]) for p in stock.values()],
+            )
+        if doc.expected_moves is not None and doc.expected_moves != n:
+            raise Conflict("This order changed. Refresh before continuing.")
+        for line in doc.lines:
+            current = stock.get(line.sku)
+            if not current:
+                raise Conflict("This product is not on the order.")
+            limit = (
+                current["units"] - current["sent"]
+                if kind == "Dispatch"
+                else current["sent"] - current["returned"]
+            )
+            if line.units > limit:
+                raise Conflict(
+                    f"{line.sku} allows at most {limit} units for this operation."
+                )
+            current["sent" if kind == "Dispatch" else "returned"] += line.units
+        run(
+            s,
+            "INSERT INTO org_movements VALUES(:org,:id,:sale,:kind,:reason,:login,:stamp)",
+            id=doc.id,
+            sale=sid,
+            kind=kind,
+            reason=getattr(doc, "reason", ""),
+            login=user["login"],
+            stamp=stamp,
+        )
+        for line in doc.lines:
+            run(
+                s,
+                "INSERT INTO org_movement_lines VALUES(:org,:id,:sale,:sku,:units)",
+                id=doc.id,
+                sale=sid,
+                **line.model_dump(),
+            )
+        state = (
+            "Dispatched"
+            if all(p["sent"] == p["units"] for p in stock.values())
+            else "Booked"
+        )
+    run(
+        s,
+        """UPDATE org_sales SET state=:state,updated_by=:login,updated_at=:stamp,note=:note
+        WHERE org=:org AND id=:sid""",
+        state=state,
+        login=user["login"],
+        stamp=stamp,
+        sid=sid,
+        note=note,
+    )
+    access.event(
+        s,
+        user,
+        {
+            "Dispatch": "Sale dispatched",
+            "Return": "Customer return",
+            "Cancel": "Sale cancelled",
+        }[kind],
+        sid if kind == "Cancel" else sid + " / " + doc.id,
+    )
+    result = {"id": sid, "state": "Partial" if state == "Booked" else state}
+    if kind != "Cancel":
+        result["movement"] = doc.id
+    return result

@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import Request
 from pydantic import Field, StringConstraints, model_validator
 
-from . import access
+from . import access, customer_credit
 from .contracts import Code, Model, Name, Reversal
 from .production import lock
 from .service import Conflict, Missing, business_day, rows, run
@@ -52,19 +52,34 @@ class Contact(Model):
         return self
 
 
-class Bill(Model):
+class BillingTerms(Model):
     sale: Code
-    hsn: str = Field(pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")
-    rate: int = Field(
-        strict=True, ge=0, le=10000, description="GST rate in basis points"
-    )
     place: Region
     ship_to: Address = ""
-    unit_cost: int = Field(strict=True, ge=0, le=1_000_000_000)
     local_type: Literal["SGST", "UTGST"] = "SGST"
     reverse_charge: bool = Field(default=False, strict=True)
     seller_version: int = Field(ge=1, strict=True)
     buyer_version: int = Field(ge=1, strict=True)
+
+
+class TaxTerms(Model):
+    hsn: str = Field(pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")
+    rate: int = Field(
+        strict=True, ge=0, le=10000, description="GST rate in basis points"
+    )
+    unit_cost: int = Field(strict=True, ge=0, le=1_000_000_000)
+
+
+class Bill(BillingTerms, TaxTerms):
+    """Backwards-compatible single-item invoice."""
+
+
+class TaxLine(TaxTerms):
+    sku: Code
+
+
+class OrderBill(BillingTerms):
+    lines: list[TaxLine] = Field(min_length=1, max_length=20)
 
 
 class Payment(Model):
@@ -167,13 +182,13 @@ def bills(s):
     data = rows(
         s,
         """SELECT b.id,b.sale,b.dated,b.details,b.revenue,b.cost,b.cgst,b.local_tax,
-          b.igst,b.total,b.creator,a.state AS shipment FROM org_bills b
+          b.igst,b.total,b.creator,CASE WHEN a.state='Booked' AND EXISTS (SELECT 1 FROM org_movements m WHERE m.org=a.org AND m.sale=a.id) THEN 'Partial' ELSE a.state END AS shipment FROM org_bills b
           JOIN org_sales a ON a.org=b.org AND a.id=b.sale
           WHERE b.org=:org ORDER BY b.dated DESC,b.id DESC""",
     )
     index = {b["id"]: b for b in data}
     for b in data:
-        b.update(details=json.loads(b["details"]), payments=[], balance=b["total"])
+        customer_credit.normalise(b)
     for payment in rows(
         s,
         """SELECT p.id,p.bill,p.amount,p.method,p.dated,p.creator,
@@ -185,6 +200,7 @@ def bills(s):
         b["payments"].append(payment)
         if not payment["reversed_on"]:
             b["balance"] -= payment["amount"]
+    customer_credit.apply(s, index)
     return data
 
 
@@ -236,72 +252,86 @@ def invoice(s, u, doc):
 
     seller = party("Company", doc.seller_version)
     buyer = party("Customer", doc.buyer_version, sale["customer"])
-    today = business_day()
-    year = today.year - int(today.month < 4)
-    prefix = f"INV-{year}-"
-    seq = (
-        run(
-            s,
-            "SELECT COUNT(*) FROM org_bills WHERE org=:org AND id LIKE :prefix",
-            prefix=prefix + "%",
-        ).scalar_one()
-        + 1
+    products = rows(
+        s,
+        """SELECT l.sku,l.price,l.units,p.name,p.unit FROM org_sale_lines l
+        JOIN org_catalog p ON l.org=p.org AND l.sku=p.sku
+        WHERE l.org=:org AND l.sale=:sale ORDER BY l.position""",
+        sale=doc.sale,
     )
-    if seq > 9999999:
-        raise Conflict("The invoice series is full.")
-    bid = prefix + f"{seq:07d}"
-    base = sale["price"] * sale["units"]
+    if isinstance(doc, Bill):
+        terms = {sale["sku"]: doc}
+        supplied = 1
+    else:
+        terms = {t.sku: t for t in doc.lines}
+        supplied = len(doc.lines)
+    if (
+        not products
+        or supplied != len(products)
+        or set(terms) != {p["sku"] for p in products}
+    ):
+        raise Conflict("Enter tax and cost details once for each order line.")
+    bid, dated = customer_credit.series(s, "org_bills", "INV")
     local = seller["region"][:2] == doc.place[:2]
-    charged_rate = 0 if doc.reverse_charge else doc.rate
-    half = (base * charged_rate + 10000) // 20000 if local else 0
-    integrated = 0 if local else (base * charged_rate + 5000) // 10000
-    total = base + 2 * half + integrated
+    lines = []
+    for product in products:
+        t = terms[product["sku"]]
+        base = product["price"] * product["units"]
+        rate = 0 if doc.reverse_charge else t.rate
+        half = (base * rate + 10000) // 20000 if local else 0
+        integrated = 0 if local else (base * rate + 5000) // 10000
+        lines.append(
+            dict(
+                product,
+                hsn=t.hsn,
+                rate=t.rate,
+                revenue=base,
+                cost=t.unit_cost * product["units"],
+                cgst=half,
+                local_tax=half,
+                igst=integrated,
+                total=base + 2 * half + integrated,
+            )
+        )
+    amounts = customer_credit.totals(lines)
+    if max(amounts.values()) > 9_007_199_254_740_991:
+        raise Conflict("This invoice exceeds the supported amount.")
     details = dict(
         seller=seller,
         buyer=buyer,
         ship_to=doc.ship_to or buyer["address"],
         place=doc.place,
-        hsn=doc.hsn,
-        rate=doc.rate,
         local=local,
         local_type=doc.local_type,
         reverse_charge=doc.reverse_charge,
-        sku=sale["sku"],
-        name=sale["name"],
-        units=sale["units"],
-        unit=sale["unit"],
-        price=sale["price"],
+        lines=lines,
     )
+    if len(lines) == 1:
+        details.update(
+            {
+                k: lines[0][k]
+                for k in ("sku", "name", "unit", "units", "price", "hsn", "rate")
+            }
+        )
     run(
         s,
-        """INSERT INTO org_bills VALUES(:org,:id,:sale,:dated,:details,:base,:cost,:half,
-        :half,:integrated,:total,:creator)""",
+        """INSERT INTO org_bills VALUES(:org,:id,:sale,:dated,:details,:revenue,:cost,:cgst,
+        :local_tax,:igst,:total,:creator)""",
         id=bid,
         sale=doc.sale,
-        dated=today.isoformat(),
+        dated=dated,
         details=json.dumps(details),
-        base=base,
-        cost=doc.unit_cost * sale["units"],
-        half=half,
-        integrated=integrated,
-        total=total,
         creator=u["login"],
+        **amounts,
     )
+    total = amounts["total"]
     access.event(s, u, "Invoice recorded", bid + " / " + doc.sale)
     return {"id": bid, "total": total}
 
 
 def payment(s, u, doc):
     lock(s)
-    remaining = run(
-        s,
-        """SELECT b.total-COALESCE((SELECT SUM(p.amount) FROM org_payments p
-        WHERE p.org=b.org AND p.bill=b.id AND NOT EXISTS (SELECT 1 FROM org_payment_reversals r
-         WHERE r.org=p.org AND r.payment=p.id)),0) FROM org_bills b WHERE b.org=:org AND b.id=:bill""",
-        bill=doc.bill,
-    ).scalar()
-    if remaining is None:
-        raise Missing("Invoice not found.")
+    remaining = customer_credit.balance(s, doc.bill)
     if not 0 < doc.amount <= remaining:
         raise Conflict("Payment must be positive and cannot exceed the unpaid balance.")
     run(
@@ -411,8 +441,12 @@ def report(s, period):
             ).scalar_one()
         )
 
-    sales = amount("org_bills", "revenue", "dated")
-    cost = amount("org_bills", "cost", "dated")
+    credits = amount("org_customer_credits", "revenue", "dated")
+    refunds = amount("org_refunds", "amount", "dated")
+    sales = amount("org_bills", "revenue", "dated") - credits
+    cost = amount("org_bills", "cost", "dated") - amount(
+        "org_customer_credits", "cost", "dated"
+    )
     expense = amount("org_expenses", "amount", "dated")
     wages = amount("org_payroll", "gross", "period", "AND in_cost=0")
     return dict(
@@ -423,10 +457,14 @@ def report(s, period):
         expenses=expense,
         payroll=wages,
         net=sales - cost - expense - wages,
+        credits=credits,
+        refunds=refunds,
         collections=amount("org_payments", "amount", "dated")
+        - refunds
         - amount("org_payment_reversals", "amount", "dated"),
         reversals=amount("org_payment_reversals", "amount", "dated"),
-        tax=amount("org_bills", "cgst+local_tax+igst", "dated"),
+        tax=amount("org_bills", "cgst+local_tax+igst", "dated")
+        - amount("org_customer_credits", "cgst+local_tax+igst", "dated"),
     )
 
 
@@ -447,9 +485,19 @@ def install(api):
             return bills(s)
 
     @api.post("/api/billing", status_code=201)
-    def issue(doc: Bill, request: Request):
+    def issue(doc: Bill | OrderBill, request: Request):
         with access.authorized(request, "finance", True) as (s, u):
             return invoice(s, u, doc)
+
+    @api.post("/api/billing/{bill_id}/credits", status_code=201)
+    def issue_credit(bill_id: Code, doc: customer_credit.Credit, request: Request):
+        with access.authorized(request, "finance", True) as (s, u):
+            return customer_credit.issue(s, u, bill_id, doc, bills)
+
+    @api.post("/api/refunds", status_code=201)
+    def refund(doc: Payment, request: Request):
+        with access.authorized(request, "finance", True) as (s, u):
+            return customer_credit.refund(s, u, doc)
 
     @api.post("/api/payments", status_code=201)
     def receive(doc: Payment, request: Request):
@@ -471,6 +519,14 @@ def install(api):
                 raise Missing("Payment not found.")
             if row.payment:
                 raise Conflict("This payment has already been reversed.")
+            if run(
+                s,
+                "SELECT 1 FROM org_refunds WHERE org=:org AND bill=:bill",
+                bill=row.bill,
+            ).first():
+                raise Conflict(
+                    "This invoice has a recorded refund. Payment reversal is locked."
+                )
             run(
                 s,
                 """INSERT INTO org_payment_reversals VALUES(:org,:id,:amount,:dated,:reason,:creator)""",
