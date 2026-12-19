@@ -15,6 +15,7 @@ from . import (
     advisor,
     catalog,
     counts,
+    delivery_history,
     ledger,
     office,
     production,
@@ -220,6 +221,14 @@ def make_app(url=None, demo=False, setup_key=None):
     def get_order(oid: str, request: Request):
         with access.authorized(request, "read") as (s, u):
             return assigned(service.orders(s, oid)[0], u)
+
+    @api.post("/api/suppliers/evaluate", tags=["Purchasing"])
+    def evaluate_deliveries(doc: delivery_history.HistoryFile, request: Request):
+        """Compare estimated and promised dates using only the supplied CSV."""
+        with access.authorized(request, "buy") as (_, user):
+            if doc.company != user["org"]:
+                raise service.Conflict("The active company changed. Refresh before checking history.")
+            return delivery_history.evaluate_file(doc.content)
 
     @api.post("/api/orders", status_code=201)
     def post_order(order: Order, request: Request):

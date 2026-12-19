@@ -19,6 +19,8 @@ import {
   type Workspace,
 } from "./data";
 
+import { DeliveryHistory } from "./delivery-history";
+
 export type Selection = { model: string; revision: string; quantity: number };
 type Change = "complete" | "cancel" | "reverse";
 const actions = {
@@ -421,9 +423,11 @@ function rate(part: number, total: number) {
 }
 
 export function Suppliers({
+  company,
   report,
   inspect,
 }: {
+  company?: string;
   report: SupplyReport;
   inspect: (id: string) => void;
 }) {
@@ -471,7 +475,7 @@ export function Suppliers({
       <section className="panel">
         <div className="toolbar">
           <h2>Delivery performance</h2>
-          <small>Select a supplier to see its orders</small>
+          {company ? <DeliveryHistory company={company} /> : <small>Select a supplier to see its orders</small>}
         </div>
         {suppliers.length ? (
           <div className="scroll">
@@ -528,7 +532,7 @@ export function Suppliers({
                     </td>
                     <td>
                       {s.forecast?.buffer != null ? <>
-                        <strong>+{s.forecast.buffer} days</strong>
+                        <strong>{s.forecast.buffer ? "+" + s.forecast.buffer + (s.forecast.buffer === 1 ? " day" : " days") : "Use promised date"}</strong>
                         <small>{s.forecast.checks} checks · {s.forecast.error_days}d average error vs {s.forecast.promised_error}d promised</small>
                       </> : <small>{(s.forecast?.checks??0)<5?"More history needed":"Use promised date"}</small>}
                     </td>
@@ -637,7 +641,7 @@ export function Suppliers({
               " open orders scored from " +
               model.training +
               " historical purchases."
-            : "Forecasts paused. " +
+            : "Risk scoring paused. " +
               model.training +
               " eligible deliveries and " +
               model.tested +
@@ -662,7 +666,8 @@ export function Suppliers({
             An expected date adds the supplier’s median delay across up to 30 recent
             completed deliveries. We start testing after five deliveries and display
             dates only when at least five historical checks beat the promised date
-            on mean absolute error. Overdue orders show the actual delay instead.
+            on mean absolute error. An early arrival also counts as a date error.
+            Overdue orders show the actual delay instead.
           </p>
           {model.brier !== null && model.baseline !== null && (
             <p>

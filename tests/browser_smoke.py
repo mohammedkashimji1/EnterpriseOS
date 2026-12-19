@@ -149,6 +149,43 @@ def signed_in(page, url, setup):
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.get_by_text("Delivery history", exact=True)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    check_delivery_history(page)
+
+
+def check_delivery_history(page):
+    from backend.delivery_history import HEADER
+
+    button(page, "Check delivery history").click()
+    dialog = page.get_by_role("dialog", name="Check delivery history")
+    with page.expect_download() as download:
+        dialog.get_by_role("link", name="Download delivery CSV template").click()
+    template = download.value.path().read_text(encoding="utf-8-sig").strip()
+    assert template.split(",") == HEADER
+    button(page, "Try 60 example orders").click()
+    results = dialog.get_by_role("region", name="Delivery check results")
+    expect(results).to_contain_text("60 completed orders")
+    expect(results).to_contain_text("Allow 3 days extra")
+    expect(results).to_contain_text("Use promised date")
+    assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth")
+
+    def load_csv(rows):
+        dialog.get_by_label("Delivery history CSV").set_input_files({
+            "name": "history.csv", "mimeType": "text/csv",
+            "buffer": (template + "\n" + rows).encode(),
+        })
+
+    row = "S-1,Small supplier,2024-01-01,2024-01-05,2024-01-03,2024-01-04"
+    load_csv(row + "\n" + row)
+    expect(dialog.get_by_role("alert")).to_contain_text("Row 3 repeats")
+    expect(results).to_have_count(0)
+    load_csv(row)
+    expect(results).to_contain_text("Small supplier")
+    expect(results).to_contain_text("More history needed")
+    button(page, "Close").click()
+    button(page, "Check delivery history").click()
+    expect(results).to_have_count(0)
+    button(page, "Close").click()
+    print("Mobile history template, example, validation and private CSV check passed")
 
 
 def office(page):
@@ -533,6 +570,10 @@ def commerce(page):
             expect(page.locator("td .tag").first).to_have_text("Booked")
             expect(button(page, "Dispatch")).to_have_count(0)
         else:
+            button(page, "Suppliers").click()
+            expect(page.get_by_text("Delivery performance", exact=True)).to_be_visible()
+            expect(button(page, "Check delivery history")).to_have_count(0)
+            button(page, "Sales orders").click()
             expect(page.get_by_text("Order value", exact=True)).to_have_count(0)
             page.get_by_role("row").filter(has_text="SO-200").get_by_role(
                 "button", name="Dispatch", exact=True

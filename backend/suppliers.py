@@ -76,6 +76,19 @@ def evaluate(history):
     )
 
 
+def lead_band(days):
+    return 0 if days <= 2 else 1 if days <= 7 else 2 if days <= 14 else 3
+
+
+def outcome(order_id, supplier, opened, due, delivered, known):
+    offset = (delivered - due).days
+    return dict(
+        id=order_id, supplier=supplier, opened=opened, known=known,
+        band=lead_band((due - opened).days), late=offset > 0,
+        delay=max(0, offset), offset=offset,
+    )
+
+
 def schedule_forecasts(history):
     """Backtest the rolling median delay separately for each supplier."""
     by_supplier = defaultdict(list)
@@ -92,8 +105,11 @@ def schedule_forecasts(history):
                 cursor += 1
             if len(window) >= 5:
                 checks += 1
-                error += abs(median_low(window) - item["delay"])
-                baseline += item["delay"]
+                # Keep buffers non-negative, but score the actual arrival date.
+                # A shipment two days early misses the promised date by two days.
+                actual = item.get("offset", item["delay"])
+                error += abs(median_low(window) - actual)
+                baseline += abs(actual)
         recent = [item["delay"] for item in ordered[-30:]]
         enabled = checks >= 5 and error < baseline
         results[name] = dict(
@@ -119,7 +135,7 @@ def report(orders, today=None):
         due = as_date(order["due"])
         opened = business_day(order["created_at"])
         days = (due - opened).days
-        band = 0 if days <= 2 else 1 if days <= 7 else 2 if days <= 14 else 3
+        band = lead_band(days)
         pending = sum(p["units"] - p["received"] for p in order["lines"])
         item = dict(
             id=order["id"],
@@ -157,7 +173,7 @@ def report(orders, today=None):
         if not item["estimated"] and days >= 0:
             known = max(delivered, max(business_day(r["created_at"]) for r in receipts))
             if known <= today:
-                history.append(dict(item, known=known, late=delivered > due))
+                history.append(outcome(item["id"], name, opened, due, delivered, known))
     schedule = schedule_forecasts(history)
     for name, stats in suppliers.items():
         stats["forecast"] = schedule.get(name)

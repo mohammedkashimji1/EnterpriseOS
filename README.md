@@ -2,7 +2,7 @@
 
 A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.10.0 · Private local development build**
+**Version 0.11.0 · Private local development build**
 
 ## Start the full app on Windows
 
@@ -182,6 +182,25 @@ The prototype requires 20 eligible deliveries, at least three examples of each o
 
 **Expected by** adds an estimated delay to the promised date. Each supplier has a separate history of up to 30 recent eligible deliveries. After five deliveries, the app starts checking the median delay against each subsequent order. The planning buffer appears only when at least five checks show a lower mean absolute error than using the promised date alone. No date is shown for overdue or completed orders, or when evidence is insufficient. Actual lead times can still change.
 
+### Check your delivery history
+
+Owners and administrators can open **Suppliers → Check delivery history**. Choose **Try 60 example orders** to see a fictional comparison, or download the [blank CSV template](web/public/enterpriseos-delivery-history.csv). Enter one completed purchase per row for a single company. Use a UTF-8 CSV with up to 5,000 orders and 500 KB.
+
+| Column | What to enter |
+| --- | --- |
+| order_id | Unique order reference, up to 80 characters |
+| supplier | Consistent supplier name, up to 80 characters |
+| ordered_on | Order date |
+| promised_on | Original date promised by the supplier |
+| delivered_on | Date the last item arrived |
+| recorded_on | Date the final receipt was entered into your records |
+
+Use YYYY-MM-DD for all four dates. Include both early and late deliveries. Exclude outstanding orders. A delayed entry becomes usable only for orders opened **after** its recording date. Early arrivals count towards date error even though they contribute zero days of delay to the planning buffer.
+
+The report compares average absolute date errors with and without an extra allowance. Smaller is better. If you see **More history needed**, the supplier has fewer than five usable historical checks. If the estimates fail to improve on the promise or the recent buffer is zero, keep the promised date. The separate risk comparison tests how well the model predicts whether an order will be late.
+
+The local server processes the file in memory and returns summary results. Closing the dialog clears the results. The check never imports orders or affects live estimates, inventory or accounts. Use **Purchase orders** and actual receipt dates for ongoing tracking.
+
 ## Explore the older offline sample
 
 Double-click **EnterpriseOS-Preview.html** in the extracted folder to explore a self-contained demo in your browser. You can try receiving 50 casters on PO-1041 and check the change in **Build planner**. The preview uses sample data in memory. Reloading restores the examples. It has no sign-in, database connection or external resources.
@@ -239,5 +258,5 @@ This is a private, single-computer prototype. Different employees sign in on the
 
 The app supports whole-unit quantities, up to 20 products per sales order, whole-order or per-dispatch invoicing, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
-1. Evaluate supplier delay estimates against representative historical orders.
+1. Validate the estimates on representative company records before using the suggested allowances in purchasing.
 2. Review access controls before any network deployment.
