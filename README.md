@@ -12,7 +12,7 @@ The full app runs on the computer where you start it. The local address only wor
 
 Double-click **Start-EnterpriseOS.cmd**. The launcher opens [EnterpriseOS](http://127.0.0.1:8421/) when the server is ready. On a new checkout it installs the dependencies and builds the interface. Keep the terminal open while working. Use Ctrl+C to stop the app.
 
-1. On the first launch, enter your name, a company name, a username and a password of at least 12 characters. Select **Create owner account**. Save your password securely. Once signed in, save the two separate recovery items below.
+1. On the first launch,enter your name, a company name, a username and a password of at least 12 characters. Select **Create owner account**. Save your password securely. Once signed in, save the two separate recovery items below.
 2. The launcher fills the one-time setup code. If you opened the address directly, reopen the launcher or enter the code from `.runtime/owner-setup.txt`. Keep it private. The default local setup removes the file after registration.
 3. New installations start empty. Existing local records stay in the first company. Use **Workspace → New company** to start a separate empty business or choose **Training** to load examples. Name the training company distinctly. Training records stay separate from other companies.
 
