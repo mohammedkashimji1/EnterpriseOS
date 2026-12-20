@@ -15,6 +15,7 @@ from . import (
     advisor,
     catalog,
     counts,
+    dashboard,
     delivery_history,
     ledger,
     office,
@@ -86,7 +87,7 @@ def make_app(url=None, demo=False, setup_key=None):
             ):
                 return JSONResponse({"detail": "Send JSON."}, 415)
         response = await call_next(request)
-        if request.url.path.startswith("/api/"):
+        if request.url.path.startswith("/api/") or request.url.path in ("/", "/index.html"):
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -387,8 +388,18 @@ def make_app(url=None, demo=False, setup_key=None):
         with access.authorized(request, "finance") as (s, u):
             return valuation.reconciliation(s)
 
-    public = ROOT / "web" / "out"
-    if (public / "index.html").is_file():
+    @api.get("/api/ready", tags=["Service"])
+    def ready(request: Request):
+        """Verify the interface and database match the running server."""
+        status = health(request)
+        if isinstance(status, JSONResponse):
+            return status
+        if not dashboard.ready():
+            return JSONResponse({"detail": "Install the matching dashboard."}, 503)
+        return status
+
+    public = dashboard.OUTPUT
+    if dashboard.ready():
         api.mount("/", StaticFiles(directory=public, html=True), name="web")
     return api
 

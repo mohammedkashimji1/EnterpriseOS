@@ -406,6 +406,7 @@ type Member = {
   login: string;
   role: string;
   active: number;
+  sessions: number;
   state: string;
 };
 type EventRow = {
@@ -414,20 +415,62 @@ type EventRow = {
   action: string;
   subject: string;
 };
+const permissions: Record<string, string> = {
+  manage: "Manage employees and review activity",
+  company: "Manage companies and owner recovery",
+  backup: "Back up all companies and access the backup key",
+  stock: "View stock and production quantities",
+  read: "View purchases, suppliers and returns",
+  buy: "Create purchases and check delivery history",
+  receive: "Receive and return materials and complete builds",
+  design: "Edit designs, plan builds and reserve components",
+  finance: "View costs and manage invoices, payments and accounts",
+  payroll: "Manage attendance and payroll",
+  directory: "Manage customer and supplier contacts",
+  sell: "Book sales and view selling prices",
+  dispatch: "Dispatch orders, inspect returns and record repairs or disposals",
+  catalog: "Manage products and transfer catalogues",
+};
+
+function RoleReview({ rights, members }: { rights: Record<string, string[]>; members: Member[] }) {
+  const [role, choose] = useState("sales");
+  const active = members.filter(m => m.role === role && m.active && m.state === "Active");
+  const sessions = active.reduce((n, m) => n + m.sessions, 0);
+  return <details className="panel padded role-review">
+    <summary>Review role permissions</summary>
+    <div className="role-heading">
+      <label>Review role
+        <select value={role} onChange={e => choose(e.target.value)}>
+          {Object.keys(roles).map(r => <option key={r} value={r}>{roles[r]}</option>)}
+        </select>
+      </label>
+      <small>{active.length} active {active.length === 1 ? "account" : "accounts"} · {sessions} open {sessions === 1 ? "session" : "sessions"}</small>
+    </div>
+    <ul>{(rights[role] ?? []).map(key => <li key={key}>{permissions[key] ?? key}</li>)}</ul>
+    {role === "sales" && <p className="hint">Salespeople can see and cancel only their own eligible orders. Component costs stay hidden.</p>}
+    {role === "admin" && <p className="hint">Only the owner can manage administrator accounts, create companies or access backups.</p>}
+    <small>This selection only changes the review. Use the employee list below to change access.</small>
+  </details>;
+}
+
 export function Team({ user }: { user: User }) {
   const [members, set] = useState<Member[]>([]),
     [events, log] = useState<EventRow[]>([]),
+    [rights, setRights] = useState<Record<string, string[]>>({}),
+    [notice, say] = useState(""),
     [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [invite, issue] = useState<{ login: string; code: string }>();
   async function load() {
     try {
-      const [people, activity] = await Promise.all([
+      const [people, activity, access] = await Promise.all([
         api<Member[]>("team"),
         api<EventRow[]>("activity"),
+        api<Record<string, string[]>>("access-review"),
       ]);
       set(people);
       log(activity);
+      setRights(access);
     } catch (err) {
       fail(message(err));
     }
@@ -444,9 +487,11 @@ export function Team({ user }: { user: User }) {
     wait(true);
     fail("");
     issue(undefined);
+    say("");
     try {
       const r = await api<{ code?: string }>(path, body);
       if (r.code) issue({ login, code: r.code });
+      else say(path.endsWith("/sign-out") ? "Signed out " + login + "." : "Updated access for " + login + ".");
       form?.reset();
       await load();
     } catch (err) {
@@ -508,10 +553,14 @@ export function Team({ user }: { user: User }) {
             <button onClick={() => issue(undefined)}>Hide code</button>
           </div>
         )}
-        {error && <p role="alert">{error}</p>}
       </section>
+      {Object.keys(rights).length > 0 && <RoleReview rights={rights} members={members} />}
       <section className="panel">
-        <h2 className="padded">Employees</h2>
+        <div className="toolbar"><h2>Employees</h2>
+          <button disabled={busy} onClick={() => { fail(""); say(""); void load(); }}>Refresh access</button>
+        </div>
+        {notice && <p className="padded" role="status">{notice}</p>}
+        {error && <p className="padded" role="alert">{error}</p>}
         <div className="scroll">
           <table>
             <thead>
@@ -530,7 +579,9 @@ export function Team({ user }: { user: User }) {
                       {m.name}
                       <small>@{m.login}</small>
                     </td>
-                    <td>{m.active ? m.state : "Disabled"}</td>
+                    <td>{m.active ? m.state : "Disabled"}
+                      {!!m.sessions && <small>{m.sessions} open {m.sessions === 1 ? "session" : "sessions"}</small>}
+                    </td>
                     <td>
                       {m.role === "owner" ||
                       (m.role === "admin" && user.role !== "owner") ? (
@@ -546,6 +597,8 @@ export function Team({ user }: { user: User }) {
                               {
                                 role: getFields(e.currentTarget).role,
                                 active: !!m.active,
+                                expected_role: m.role,
+                                expected_active: !!m.active,
                               },
                               m.login,
                             );
@@ -574,13 +627,18 @@ export function Team({ user }: { user: User }) {
                               )
                                 void change(
                                   path,
-                                  { role: m.role, active: !m.active },
+                                  { role: m.role, active: !m.active, expected_role: m.role, expected_active: !!m.active },
                                   m.login,
                                 );
                             }}
                           >
                             {m.active ? "Disable" : "Enable"}
                           </button>
+                          {!!m.sessions && <button type="button" disabled={busy}
+                            onClick={() => {
+                              if (confirm("Sign out " + m.name + " from all sessions in this company? They can sign in again."))
+                                void change(path + "/sign-out", {}, m.login);
+                            }}>End sessions</button>}
                           {!!m.active && m.state !== "Active" && (
                             <button
                               type="button"

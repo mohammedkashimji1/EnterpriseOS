@@ -2,9 +2,13 @@
 
 A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.11.0 · Private local development build**
+**Version 0.12.0 · Private local development build**
 
 ## Start the full app on Windows
+
+For a fresh install without a local frontend build, open a successful **EnterpriseOS checks** run in the private repository and download the **EnterpriseOS-Windows** artifact. Extract it to a new folder and open **Start-EnterpriseOS.cmd**. Python 3.13 and internet access for Python dependencies are needed on first use. The package includes the tested dashboard and no business data. A new folder starts a separate installation.
+
+For an existing installation, back up the database before updating. Use the matching **enterpriseos-web** artifact with the same release of the source code. In the project directory run `.venv\Scripts\python.exe -m backend.dashboard --archive PATH_TO_ZIP --sha256 DIGEST` using the SHA-256 value from that run. The installer checks the archive and saves the previous build under `.runtime/dashboards`. The launcher checks the dashboard version and assets before startup. **/api/ready** returns success only when the interface and database are ready.
 
 Use the existing project folder to keep working with your data. For a fresh installation, download and extract the [private project ZIP](https://github.com/mohammedkashimji1/EnterpriseOS/archive/refs/heads/main.zip) while signed into GitHub with an authorised account.
 
@@ -149,6 +153,8 @@ Choose **Use my assigned role** at sign-in, or select the role assigned by your 
 The server checks permissions and company membership for each request. Each company has its own orders, stock, designs, employees, journal and activity history. The owner can switch between companies. Usernames are unique across the installation.
 
 In **Employees**, the owner or an authorised administrator can create a single-use activation code. It expires after 24 hours. No email is sent. For a test account, sign out and choose **I have an activation code** on the same installation. A new code invalidates the previous one. Saving a role or disabling access revokes the affected sessions. The activity panel shows the latest 100 recorded events for that company.
+
+In **Employees → Review role permissions**, choose a role to see its server permissions and open session count. **Refresh access** reloads the team. **End sessions** signs the selected employee out of this company without disabling their account. They can sign back in. Administrators cannot end owner or administrator sessions. A stale access form asks you to refresh if someone else changed the employee's role or status.
 
 ## Try a purchase from receipt to journal
 

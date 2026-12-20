@@ -87,6 +87,8 @@ class Invite(Model):
 class Modify(Model):
     role: Role
     active: bool = Field(strict=True)
+    expected_role: Role | None = None
+    expected_active: bool | None = Field(default=None, strict=True)
 
 
 class Company(Model):
@@ -255,6 +257,19 @@ def manage(scope, actor, role):
         raise HTTPException(
             403, "Only the owner can manage administrators. Owner access is protected."
         )
+
+
+def managed_member(s, actor, login):
+    row = run(
+        s,
+        "SELECT role,active FROM membership WHERE org=:org AND login=:login"
+        + (" FOR UPDATE" if s.dialect.name == "postgresql" else ""),
+        login=login,
+    ).first()
+    if not row:
+        raise Missing("No such employee.")
+    manage(s, actor, row.role)
+    return row
 
 
 def check_password(s, user, password):
@@ -507,12 +522,19 @@ def install(api):
             event(s, u, "Company renamed", doc.name)
             return {"ok": True}
 
+    @api.get("/api/access-review")
+    def review(req: Request):
+        with authorized(req, "manage"):
+            return {role: sorted(rights) for role, rights in ACCESS.items()}
+
     @api.get("/api/team")
     def employees(req: Request):
         with authorized(req, "manage") as (s, u):
             return rows(
                 s,
                 """SELECT u.login,u.name,m.role,m.active,
+                (SELECT COUNT(*) FROM sessions s WHERE s.org=m.org AND s.login=m.login
+                    AND s.expires>:ts) AS sessions,
                 CASE WHEN u.password_hash IS NOT NULL THEN 'Active'
                 WHEN u.activation_until<=:ts THEN 'Expired' ELSE 'Pending' END AS state
                 FROM users u JOIN membership m ON u.login=m.login WHERE m.org=:org ORDER BY u.name""",
@@ -597,19 +619,24 @@ def install(api):
             event(Scope(c, org), {"login": doc.login}, "Account activated", doc.login)
             return issue(c, req, response, doc.login, org)
 
+    @api.post("/api/team/{login}/sign-out")
+    def end_sessions(login: str, req: Request):
+        with authorized(req, "manage", True) as (s, u):
+            managed_member(s, u, login)
+            result = run(s, "DELETE FROM sessions WHERE org=:org AND login=:login", login=login)
+            event(s, u, "Employee signed out", login)
+            return {"ok": True, "removed": result.rowcount}
+
     @api.post("/api/team/{login}")
     def modify(login: str, doc: Modify, req: Request):
         with authorized(req, "manage", True) as (s, u):
-            role = run(
-                s,
-                "SELECT role FROM membership WHERE org=:org AND login=:login"
-                + (" FOR UPDATE" if s.dialect.name == "postgresql" else ""),
-                login=login,
-            ).scalar()
-            if not role:
-                raise Missing("No such employee.")
-            manage(s, u, role)
+            existing = managed_member(s, u, login)
             manage(s, u, doc.role)
+            if (
+                doc.expected_role is not None and existing.role != doc.expected_role
+                or doc.expected_active is not None and bool(existing.active) != doc.expected_active
+            ):
+                raise Conflict("Employee access changed. Refresh the list before saving.")
             run(
                 s,
                 "UPDATE membership SET role=:role,active=:active WHERE org=:org AND login=:login",
@@ -628,7 +655,7 @@ def install(api):
                 s,
                 u,
                 "Access updated" if doc.active else "Access disabled",
-                login + " / " + doc.role,
+                login + " / " + existing.role + " → " + doc.role,
             )
             return {"ok": True}
 

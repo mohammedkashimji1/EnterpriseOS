@@ -7,7 +7,7 @@ title EnterpriseOS - Local workspace
 echo EnterpriseOS - Local workspace
 echo Keep this window open while using the app.
 if not exist "local.py" goto :extract
-if not exist "web\package.json" goto :extract
+if not exist "backend\dashboard.py" goto :extract
 if exist ".venv\Scripts\python.exe" goto :dependencies
 echo Preparing the local Python environment...
 py -3.13 -V >nul 2>&1
@@ -29,8 +29,9 @@ if not exist ".venv\ready-v2" (
     .venv\Scripts\python.exe -m pip install -r requirements-postgres.txt || goto :failed
     echo installed>.venv\ready-v2
 )
-if not exist "web\out\index.html" goto :build
-if exist "web\out\version-0.11.0.txt" goto :start
+.venv\Scripts\python.exe -m backend.dashboard >nul 2>&1
+if not errorlevel 1 goto :start
+if not exist "web\package.json" goto :needbundle
 :build
 node --version >nul 2>&1
 if errorlevel 1 goto :neednode
@@ -42,6 +43,7 @@ if not exist "web\node_modules\.bin\next.cmd" (
 )
 echo Building the dashboard. This can take a few minutes...
 call npm.cmd --prefix web run build || goto :failed
+.venv\Scripts\python.exe -m backend.dashboard || goto :needbundle
 :start
 echo Starting EnterpriseOS. Allow time for database recovery after an interrupted shutdown.
 echo Once the server is ready, open http://127.0.0.1:8421/ on this computer.
@@ -54,8 +56,12 @@ goto :help
 :needpython
 echo Python was not found. Install Python 3.13 with the Windows launcher and try again.
 goto :help
+:needbundle
+echo The dashboard is missing or does not match the server.
+echo Extract the complete EnterpriseOS-Windows package from a successful private build.
+goto :help
 :neednode
-echo Node.js or npm was not found. Install Node.js 22 with npm and try again.
+echo Use the prebuilt EnterpriseOS-Windows package or install Node.js 22 with npm to build from source.
 goto :help
 :failed
 echo EnterpriseOS could not start. Check the error message above.

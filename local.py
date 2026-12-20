@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from backend.version import VERSION
+from backend.dashboard import ready
 
 ROOT = Path(__file__).resolve().parent
 RUNTIME = ROOT / ".runtime"
@@ -106,7 +107,7 @@ def open_when_ready(port, attempts):
                         raise SystemExit(
                             "An older EnterpriseOS server is open. Stop it with Ctrl+C in its terminal, then run this launcher again."
                         )
-                    with urlopen(base + "/api/health", timeout=2) as health:
+                    with urlopen(base + "/api/ready", timeout=2) as health:
                         if json.load(health).get("status") != "ok":
                             return False
                     # Only the local launcher can prefill the initial owner key.
@@ -147,6 +148,8 @@ if __name__ == "__main__":
     if args.action == "stop-db":
         postgres(stop=True)
         sys.exit()
+    if args.action == "serve" and not ready():
+        sys.exit("Install the matching dashboard or start with Start-EnterpriseOS.cmd.")
     if args.open and args.action == "serve" and open_when_ready(args.port, 1):
         sys.exit()
     if args.sqlite:

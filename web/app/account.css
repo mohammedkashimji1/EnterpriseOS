@@ -195,3 +195,31 @@ nav button:has(> svg.lucide-settings) {
     align-items: start;
   }
 }
+.role-review summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+}
+.role-heading {
+  display: flex;
+  align-items: end;
+  gap: 12px 22px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.role-heading label {
+  width: min(100%, 260px);
+}
+.role-review ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 8px 24px;
+  margin: 16px 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.role-review li::marker {
+  color: var(--accent);
+}

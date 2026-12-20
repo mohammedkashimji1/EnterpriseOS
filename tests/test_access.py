@@ -40,6 +40,54 @@ class AccessTests(ApiCase):
         )
         return other
 
+    def test_access_review_is_current_and_restricted(self):
+        from backend.access import ACCESS
+        review = self.api.get("/api/access-review").json()
+        self.assertEqual(review, {k: sorted(v) for k, v in ACCESS.items()})
+        self.assertEqual(review["sales"], ["sell"])
+        self.assertNotIn("manage", review["factory"])
+        self.assertNotIn("backup", review["admin"])
+        self.assertEqual(self.client().get("/api/access-review").status_code, 401)
+        self.assertEqual(self.member("sales").get("/api/access-review").status_code, 403)
+
+    def test_end_employee_sessions_without_disabling_access(self):
+        employee = self.member("sales")
+        manager = self.member("admin")
+        second = self.client()
+        body = dict(login="sales", password="demo-password-2026")
+        self.assertEqual(second.post("/api/auth/login", json=body).status_code, 200)
+
+        def count():
+            return next(m["sessions"] for m in manager.get("/api/team").json() if m["login"] == "sales")
+
+        self.assertEqual(count(), 2)
+        path = "/api/team/sales/sign-out"
+        self.assertEqual(employee.post(path, json={}).status_code, 403)
+        for login in ["admin", "demo.owner"]:
+            self.assertEqual(manager.post("/api/team/" + login + "/sign-out", json={}).status_code, 403)
+        self.assertEqual(manager.post(path, json={}).json()["removed"], 2)
+        self.assertEqual(count(), 0)
+        for client in [employee, second]:
+            self.assertEqual(client.get("/api/workspace").status_code, 401)
+        self.assertEqual(employee.post("/api/auth/login", json=body).status_code, 200)
+        self.assertEqual(count(), 1)
+        self.assertIn("Employee signed out", manager.get("/api/activity").text)
+        self.post("/api/companies", dict(name="Separate workspace"))
+        self.post(path, {}, 404)
+        self.assertEqual(employee.get("/api/workspace").status_code, 200)
+
+    def test_stale_access_form_cannot_override_another_change(self):
+        self.member("engineer")
+        path = "/api/team/engineer"
+        doc = dict(active=True, role="factory", expected_active=True, expected_role="engineer")
+        self.post(path, doc, 200)
+        self.post(path, dict(doc, role="sales"), 409)
+        self.post(path, dict(doc, expected_role="factory", active=False), 200)
+        self.post(path, dict(doc, expected_role="factory", role="sales"), 409)
+        staff = self.api.get("/api/team").json()
+        member = next(m for m in staff if m["login"] == "engineer")
+        self.assertEqual((member["role"], member["active"]), ("factory", 0))
+
     def test_first_owner_and_logout(self):
         other = self.client()
         for path in ("workspace", "orders/PO-1041", "ledger", "team", "activity"):

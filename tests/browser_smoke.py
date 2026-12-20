@@ -539,6 +539,17 @@ def commerce(page):
     fulfilment(page)
     delivery_billing(page)
     button(page, "Employees").click()
+    page.get_by_text("Review role permissions", exact=True).click()
+    review = page.locator(".role-review")
+    expect(review).to_contain_text("Book sales and view selling prices")
+    page.get_by_label("Review role", exact=True).select_option("factory")
+    expect(review).to_contain_text("Dispatch orders")
+    expect(review).not_to_contain_text("Manage attendance and payroll")
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+    page.set_viewport_size({"width": 1280, "height": 820})
+    page.get_by_text("Review role permissions", exact=True).click()
+    print("Employee permission review passed")
     invitations = {}
     for role in ("sales", "factory"):
         page.get_by_label("Full name").fill("Test " + role)

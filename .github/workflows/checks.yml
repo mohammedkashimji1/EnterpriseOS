@@ -8,6 +8,8 @@ on:
       - "web/**"
       - "EnterpriseOS-Preview.html"
       - "requirements*.txt"
+      - "local.py"
+      - "Start-EnterpriseOS.cmd"
       - ".github/workflows/checks.yml"
 permissions:
   contents: read
@@ -53,10 +55,19 @@ jobs:
       - run: python -m pip install -r requirements.txt playwright==1.56.0
       - name: Check offline and authenticated production flows in Chrome
         run: python -m tests.browser_smoke
+      - name: Verify dashboard installation and prepare the Windows package
+        run: python -m tests.package_windows
       - name: Package tested dashboard for local installations
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: enterpriseos-web-${{ github.sha }}
           path: web/out/
           if-no-files-found: error
           retention-days: 7
+      - name: Store Windows app without business data or credentials
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: EnterpriseOS-Windows-${{ github.sha }}
+          path: dist/EnterpriseOS/
+          if-no-files-found: error
+          retention-days: 30
