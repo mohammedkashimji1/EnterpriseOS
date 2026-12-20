@@ -440,7 +440,7 @@ function RoleReview({ rights, members }: { rights: Record<string, string[]>; mem
     <summary>Review role permissions</summary>
     <div className="role-heading">
       <label>Review role
-        <select value={role} onChange={e => choose(e.target.value)}>
+        <select aria-label="Review role" value={role} onChange={e => choose(e.target.value)}>
           {Object.keys(roles).map(r => <option key={r} value={r}>{roles[r]}</option>)}
         </select>
       </label>
