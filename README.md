@@ -2,7 +2,7 @@
 
 [![EnterpriseOS checks](https://github.com/mohammedkashimji1/EnterpriseOS/actions/workflows/checks.yml/badge.svg?branch=develop)](https://github.com/mohammedkashimji1/EnterpriseOS/actions/workflows/checks.yml)
 
-**[Try the live demo](https://enterpriseos-demo.admirableaspen1024.chatgpt.site)** · [Install on Windows](#run-the-full-app-on-windows) · [Operations guide](docs/guide.md) · [Sample catalogues](docs/samples/)
+**[Try the live demo](https://enterpriseos-mk.vercel.app)** · [Install on Windows](#run-the-full-app-on-windows) · [Operations guide](docs/guide.md) · [Sample catalogues](docs/samples/)
 
 EnterpriseOS is a local-first enterprise resource planning (ERP) application for small manufacturers. It connects purchasing, inventory, production, sales, GST billing and payroll in one workspace. It was built by [Mohammed Kashimji](https://github.com/mohammedkashimji1).
 
@@ -10,7 +10,7 @@ A factory with 950 casters can build 190 chairs if each chair needs five. What h
 
 ## Try the live demo
 
-Open **[EnterpriseOS in your browser](https://enterpriseos-demo.admirableaspen1024.chatgpt.site)**. No installation or account is required. The demo starts with a fictional company called Aero Works. Use sample data only. Changes stay in the current tab and disappear on reload.
+Open **[EnterpriseOS in your browser](https://enterpriseos-mk.vercel.app)**. No installation or account is required. The demo starts with a fictional company called Aero Works. Use sample data only. Changes stay in the current tab and disappear on reload.
 
 | Try this | What to look for |
 | --- | --- |

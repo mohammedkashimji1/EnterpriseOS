@@ -1,6 +1,6 @@
 # EnterpriseOS installation and operations guide
 
-[Project overview](../README.md) · [Interactive demo](https://enterpriseos-demo.admirableaspen1024.chatgpt.site) · [Product samples](samples/)
+[Project overview](../README.md) · [Interactive demo](https://enterpriseos-mk.vercel.app) · [Product samples](samples/)
 
 This guide covers version 1.0.0 of the single-computer application. Use the browser demo to try workflows with fictional records. Install the Windows application to save your own business data.
 
