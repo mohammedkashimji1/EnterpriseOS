@@ -556,7 +556,7 @@ export function Team({ user }: { user: User }) {
       </section>
       {Object.keys(rights).length > 0 && <RoleReview rights={rights} members={members} />}
       <section className="panel">
-        <div className="toolbar"><h2>Employees</h2>
+        <div className="toolbar"><h2>Team members</h2>
           <button disabled={busy} onClick={() => { fail(""); say(""); void load(); }}>Refresh access</button>
         </div>
         {notice && <p className="padded" role="status">{notice}</p>}

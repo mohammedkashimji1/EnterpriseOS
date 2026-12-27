@@ -670,7 +670,7 @@ def commerce(page):
                  "accountant": "Profit & loss", "admin": "Employees"}.get(role, "Sales orders")
         for view in (focus, "Products", "Dashboard"):
             button(page, view).click()
-            expect(page.get_by_role("heading", name=view, exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", level=1, name=view, exact=True)).to_be_visible()
             assert page.evaluate(
                 "document.documentElement.scrollWidth<=window.innerWidth"
             ), view
