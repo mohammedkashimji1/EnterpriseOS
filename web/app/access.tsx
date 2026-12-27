@@ -318,7 +318,7 @@ export function Account({ user }: { user: User }) {
               <select name="id" defaultValue={user.org}>
                 {user.companies.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {c.name}{c.training ? " · Training" : ""}
                   </option>
                 ))}
               </select>

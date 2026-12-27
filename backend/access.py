@@ -238,8 +238,10 @@ def session_info(c, user):
     companies = (
         sql(
             c,
-            """SELECT b.id,b.name FROM companies b JOIN membership m ON m.org=b.id
-              WHERE m.login=:user AND m.active=1 ORDER BY b.name,b.id""",
+            """SELECT b.id,b.name, EXISTS(
+                   SELECT 1 FROM events e WHERE e.org=b.id AND e.action='Training company created'
+               ) AS training FROM companies b JOIN membership m ON m.org=b.id
+               WHERE m.login=:user AND m.active=1 ORDER BY b.name,b.id""",
             user=user["login"],
         )
         .mappings()
@@ -248,7 +250,8 @@ def session_info(c, user):
     return {
         **user,
         "permissions": sorted(ACCESS[user["role"]]),
-        "companies": [dict(row) for row in companies],
+        "companies": [dict(row, training=bool(row["training"])) for row in companies],
+        "training": any(row["id"] == user["org"] and row["training"] for row in companies),
     }
 
 

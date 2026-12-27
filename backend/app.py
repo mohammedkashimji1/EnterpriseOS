@@ -194,6 +194,44 @@ def make_app(url=None, demo=False, setup_key=None):
             part.pop("value", None)
             part.pop("price", None)
 
+    @api.get("/api/company-check", tags=["Workspace"])
+    def company_check(request: Request):
+        """Owner setup indicators only. No keys, activation codes or employee identifiers."""
+        with access.authorized(request, "company") as (s, user):
+            now = access.clock()
+            team = service.run(
+                s,
+                """SELECT COUNT(CASE WHEN u.password_hash IS NOT NULL THEN 1 END) AS activated,
+                          COUNT(CASE WHEN u.password_hash IS NULL AND u.activation_until>:now
+                                     THEN 1 END) AS pending,
+                          COUNT(CASE WHEN u.password_hash IS NULL AND COALESCE(u.activation_until,0)<=:now
+                                     THEN 1 END) AS expired
+                   FROM membership m JOIN users u ON m.login=u.login
+                   WHERE m.org=:org AND m.role<>'owner' AND m.active=1""",
+                now=now,
+            ).mappings().one()
+            expires = service.run(
+                s, "SELECT expires FROM owner_recovery WHERE login=:login AND expires>:now",
+                login=user["login"], now=now,
+            ).scalar()
+            products = service.run(s, "SELECT COUNT(*) FROM org_catalog WHERE org=:org").scalar_one()
+            seller = service.run(
+                s, "SELECT 1 FROM org_contacts WHERE org=:org AND kind='Company'"
+            ).first()
+            folder = api.state.backup_folder
+            error = api.state.backup_error
+            try:
+                files = recovery.snapshots(folder, recovery.database_tag(api.state.db)) if folder else []
+                latest = next((p for p in files if p.suffix == ".eos"), None)
+                last_backup = latest.name.split("-")[1] if latest else None
+            except OSError:
+                error, last_backup = True, None
+            return dict(
+                products=products, seller=bool(seller), team=dict(team),
+                recovery_expires=expires, backup_enabled=bool(folder),
+                backup_error=error, backup_day=last_backup,
+            )
+
     @api.get("/api/workspace")
     def workspace(request: Request):
         with access.authorized(request) as (s, u):

@@ -2,7 +2,7 @@
 
 A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.13.0 · Private local development build**
+**Version 1.0.0 · Private single-computer edition**
 
 ## Start the full app on Windows
 
@@ -21,6 +21,15 @@ Double-click **Start-EnterpriseOS.cmd**. The launcher opens [EnterpriseOS](http:
 3. New installations start empty. Existing local records stay in the first company. Use **Workspace → New company** to start a separate empty business or choose **Training** to load examples. Name the training company distinctly. Training records stay separate from other companies.
 
 Each database has its own owner and accounts. The app uses a local sign-in separate from GitHub. Only the first owner can self-register. Sessions expire after eight hours. You can change your password in **Workspace**.
+
+## Check your setup
+
+The owner can open **Dashboard → Setup checklist**. Select a row to open Products, Contacts, Employees, Workspace or Backups. The checklist shows what is recorded locally. It cannot confirm that opening stock is accurate, credentials have been stored safely or a backup is available off the computer.
+
+- A new business can start with only the owner. Review pending and expired invitations before handing access to staff.
+- Set up the seller profile if you issue invoices. Open **Workspace** to generate an owner recovery code and save it privately.
+- Companies created with **Training** are marked in the company picker, on the dashboard and in catalogue uploads. The marker persists after renaming. Use an empty company for business records.
+- A daily backup applies to the installation. Verify the snapshot to check that it includes the selected company. Create a new one after importing products or entering important records.
 
 ## Protect your owner account and backups
 
@@ -119,7 +128,9 @@ Each new snapshot is an AES-256-GCM encrypted file (`.eos`) with a matching SHA-
 
 The working database contains the backup key, so protect the database as well as the app folder. The live database, temporary files during creation, restored copies, exported CSVs and previous v0.6 SQLite snapshots are **unencrypted**. Review cloud sync settings if your folder is inside OneDrive. Keep a protected copy off the device and check the available disk space. Restore only trusted snapshots.
 
-To check a recovery without replacing live records, select **Recovery steps**, copy the snapshot name and stop the app. Use the matching version. In a fresh PowerShell window in the project directory, run the following commands. Paste the filename alone at the prompt.
+To check an existing encrypted file, choose **Backups → Verify snapshot** as the owner. EnterpriseOS checks the checksum, opens the file with this installation’s backup key and checks database integrity, references, schema and owner access. It shows whether the active company was present and its product count at that point. The temporary copy is discarded. No records are restored. This does not test a key you stored separately. Keep both the saved key and a protected off-device copy.
+
+For a separate recovery drill using your saved key, select **Recovery steps**, copy the snapshot name and stop the app. Use the matching version. In a fresh PowerShell window in the project directory, run the following commands. Paste the filename alone at the prompt.
 
 ```powershell
 $name = Read-Host "Snapshot filename"
@@ -262,11 +273,14 @@ Tests cover three-way matching, partial and concurrent deliveries, immutable rev
 
 The read-only GitHub Actions workflow runs on relevant pushes to `develop`. It checks SQLite, a temporary PostgreSQL cluster, TypeScript, the production build and Chrome workflows using fictional data. It does not deploy the app.
 
-## Limits and next milestones
+## Operating limits and acceptance checks
 
-This is a private, single-computer prototype. Different employees sign in on the same installation. A separate checkout has a separate database. Back up the original database before an upgrade. Validate against a copy of your records before relying on the system. The older HTML demonstration is independent and resets on refresh.
+This edition is designed for one private computer. Different employees sign in on the same installation. A separate checkout has a separate database. Back up the original database before an upgrade. Validate against a copy of your records before relying on the system. The older HTML demonstration is independent and resets on refresh.
 
 The app supports whole-unit quantities, up to 20 products per sales order, whole-order or per-dispatch invoicing, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
 1. Run **Check company orders** on representative company records and review recent accuracy before using the suggested allowances in purchasing.
-2. Review access controls before any network deployment.
+2. Review the permissions of each employee before handing over a login. Use **Employees → End sessions** when access should end immediately.
+3. Run a recovery drill with your separately saved key before depending on the first backup. Verify a few representative stock, sales and billing records in the separate copy.
+
+The supported configuration is local. This release does not include public hosting, multi-device access, government tax filing or payment processing. Network deployment would need a separate review.

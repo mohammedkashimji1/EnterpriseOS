@@ -119,7 +119,8 @@ export type User = {
   company: string;
   org: string;
   permissions: string[];
-  companies: { id: string; name: string }[];
+  training: boolean;
+  companies: { id: string; name: string; training: boolean }[];
 };
 let tenant = "";
 export function scope(user: User | null) {

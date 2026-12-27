@@ -299,6 +299,12 @@ def office(page):
     button(page, "Backups").click()
     button(page, "Back up now").click()
     button(page, "Create snapshot").click()
+    page.set_viewport_size({"width": 390, "height": 844})
+    button(page, "Verify snapshot").click()
+    expect(page.get_by_text("Snapshot verified", exact=True)).to_be_visible()
+    expect(page.locator(".office .count-log")).to_contain_text("Second shop is included")
+    assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+    print("Owner verified a saved backup from the mobile dashboard")
     button(page, "Recovery steps").click()
     expect(page.locator(".office code")).to_contain_text("backend.recovery manual-")
     page.set_viewport_size({"width": 390, "height": 844})
@@ -404,10 +410,25 @@ def own_catalogue(page):
 
     page.set_viewport_size({"width": 1280, "height": 820})
     button(page, "Workspace").click()
+    page.get_by_label("New company").fill("Practice shop")
+    page.locator("select[name=examples]").select_option("yes")
+    button(page, "Create company").click()
+    expect(page.get_by_role("note").filter(has_text="Training company")).to_be_visible()
+    button(page, "Products").click()
+    button(page, "Upload catalogue").click()
+    expect(page.locator("dialog")).to_contain_text("Training company")
+    button(page, "Close").click()
+    button(page, "Workspace").click()
+    expect(page.locator("select[name=id]")).to_contain_text("Practice shop · Training")
     page.get_by_label("New company").fill("Independent shop")
     expect(page.locator("select[name=examples]")).to_have_value("no")
     button(page, "Create company").click()
-    button(page, "Add or import products").click()
+    expect(button(page, "Add or import products")).to_be_visible()
+    expect(page.locator(".training-flag")).to_have_count(0)
+    checklist = page.locator(".setup-review")
+    checklist.locator("summary").click()
+    expect(checklist).to_contain_text("Add products or upload your catalogue")
+    checklist.get_by_role("button", name="Product catalogue", exact=False).click()
     expect(page.get_by_text("0 of 0 products", exact=False)).to_be_visible()
     page.set_viewport_size({"width": 390, "height": 844})
     products = [("catalogue.json", "Brass", b'{"products":[{"sku":"BRS","name":"Brass","kind":"Component","opening":5,"unit_cost":50}]}')]
@@ -436,6 +457,9 @@ def own_catalogue(page):
         button(page, "Import products").click()
         expect(page.get_by_text(name, exact=True)).to_be_visible()
     page.reload()
+    checklist.locator("summary").click()
+    expect(checklist).to_contain_text(f"{len(products)} products")
+    assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
     button(page, "Products").click()
     for _, name, _ in products:
         expect(page.get_by_text(name, exact=True)).to_be_visible()
@@ -580,7 +604,17 @@ def commerce(page):
     page.get_by_text("Review role permissions", exact=True).click()
     print("Employee permission review passed")
     invitations = {}
-    for role in ("sales", "factory"):
+    # Test actual sidebar visibility for every staff role after activation and a fresh sign-in.
+    views = {
+        "sales": {"Sales orders"},
+        "factory": {"Sales orders", "Build planner", "Suppliers", "Deliveries"},
+        "warehouse": {"Sales orders", "Suppliers", "Deliveries"},
+        "engineer": {"Build planner"},
+        "accountant": {"Sales orders", "Suppliers", "Profit & loss", "Attendance & pay"},
+        "admin": {"Sales orders", "Suppliers", "Build planner", "Deliveries", "Profit & loss",
+                  "Attendance & pay", "Employees"},
+    }
+    for role in views:
         page.get_by_label("Full name").fill("Test " + role)
         page.get_by_label("Username").fill(role)
         page.locator("select[name=role]").first.select_option(role)
@@ -588,7 +622,7 @@ def commerce(page):
         invitations[role] = page.locator(".warning code").inner_text()
         button(page, "Hide code").click()
     button(page, "Sign out").click()
-    for role in ("sales", "factory"):
+    for role, permitted in views.items():
         button(page, "I have an activation code").click()
         page.get_by_label("Username").fill(role)
         page.locator("input[name=code]").fill(invitations[role])
@@ -600,16 +634,21 @@ def commerce(page):
         page.get_by_label("Username").fill(role)
         page.locator("input[name=password]").fill(password)
         button(page, "Sign in").click()
-        button(page, "Sales orders").click()
-        expect(button(page, "Employees")).to_have_count(0)
+        expect(button(page, "Dashboard")).to_be_visible()
+        expect(page.locator(".setup-review")).to_have_count(0)
+        for label in set.union(*views.values()) | {"Backups"}:
+            expect(page.locator("nav").get_by_role("button", name=label, exact=True)).to_have_count(
+                int(label in permitted)
+            )
         if role == "sales":
+            button(page, "Sales orders").click()
             button(page, "New sales order").click()
             page.get_by_label("Sales order number").fill("SO-200")
             page.get_by_label("Customer name").fill("Test customer")
             button(page, "Book order").click()
             expect(page.locator("td .tag").first).to_have_text("Booked")
             expect(button(page, "Dispatch")).to_have_count(0)
-        else:
+        elif role == "factory":
             button(page, "Suppliers").click()
             expect(page.get_by_text("Delivery performance", exact=True)).to_be_visible()
             expect(button(page, "Check delivery history")).to_have_count(0)
@@ -624,8 +663,12 @@ def commerce(page):
             ).to_have_text("Dispatched")
         page.set_viewport_size({"width": 390, "height": 844})
         button(page, "Products").click()
-        expect(button(page, "Export catalogue")).to_have_count(0)
-        for view in ("Sales orders", "Products", "Dashboard"):
+        expect(button(page, "Upload catalogue")).to_have_count(int(role == "admin"))
+        if role != "admin":
+            expect(button(page, "Export catalogue")).to_have_count(0)
+        focus = {"engineer": "Build planner", "warehouse": "Deliveries",
+                 "accountant": "Profit & loss", "admin": "Employees"}.get(role, "Sales orders")
+        for view in (focus, "Products", "Dashboard"):
             button(page, view).click()
             expect(page.get_by_role("heading", name=view, exact=True)).to_be_visible()
             assert page.evaluate(
@@ -633,6 +676,7 @@ def commerce(page):
             ), view
         page.set_viewport_size({"width": 1280, "height": 820})
         button(page, "Sign out").click()
+    print("All seven roles passed sign-in, navigation, company access and mobile checks")
 
 
 def main():

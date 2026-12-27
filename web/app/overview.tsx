@@ -1,7 +1,75 @@
-import {ArrowUpRight,Boxes,Factory,ShoppingBag,Package,Wallet,ClipboardList,Truck,Plus,Users,ArrowRight} from "lucide-react";
-import {num, money, remaining, unresolvedDamage, type Workspace} from "./data";
+import {useEffect, useState} from "react";
+import {ChevronDown, CircleCheck, Circle, ArrowUpRight,Boxes,Factory,ShoppingBag,Package,Wallet,ClipboardList,Truck,Plus,Users,ArrowRight} from "lucide-react";
+import {api, day, num, money, remaining, unresolvedDamage, type Workspace} from "./data";
 
 export const isLow = (p:Workspace["products"][number]) => p.minimum>0 && p.available<=p.minimum;
+
+type CompanyCheck = {
+  products: number;
+  seller: boolean;
+  team: { activated: number; pending: number; expired: number };
+  recovery_expires: number | null;
+  backup_enabled: boolean;
+  backup_error: boolean;
+  backup_day: string | null;
+};
+
+function SetupReview({data, go}: {data: Workspace; go: (i: number) => void}) {
+  const [report, setReport] = useState<CompanyCheck>();
+  const [error, fail] = useState(false);
+  const [retry, refresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setReport(undefined);
+    fail(false);
+    api<CompanyCheck>("company-check").then(value => {
+      if (active) setReport(value);
+    }).catch(() => { if (active) fail(true); });
+    return () => { active = false; };
+  }, [data, retry]);
+  if (error) return <section className="panel padded split">
+    <span role="alert">Unable to load the setup checklist.</span>
+    <button onClick={() => refresh(retry + 1)}>Retry checklist</button>
+  </section>;
+  if (!report) return <small role="status">Checking company setup…</small>;
+
+  const { products, seller, team, recovery_expires, backup_day } = report;
+  const saved = backup_day && day(backup_day.slice(0, 4) + "-" + backup_day.slice(4, 6) + "-" + backup_day.slice(6));
+  const backupToday = !report.backup_error && backup_day === data.today.replaceAll("-", "");
+  const checks: [string, string, boolean, number][] = [
+    ["Product catalogue", products ? num(products) + (products === 1 ? " product" : " products") :
+      "Add products or upload your catalogue", products > 0, 14],
+    ["Seller details", seller ? "Seller profile saved" : "Complete your profile before invoicing", seller, 16],
+    ["Employee access", team.expired ? num(team.expired) + " expired invitations to review" :
+      team.pending ? num(team.pending) + " awaiting activation" :
+      team.activated ? num(team.activated) + " active · Review roles" : "Owner only · Invite staff when needed",
+      !team.expired && !team.pending, 6],
+    ["Owner recovery", recovery_expires ?
+      "Code expires " + day(new Date(recovery_expires * 1000).toISOString()) : "Generate a recovery code in Workspace",
+      !!recovery_expires, 7],
+    ["Daily backup", !report.backup_enabled ? "Disabled on this test installation" :
+      report.backup_error ? "Check the backup folder and available space" :
+      saved ? "Installation snapshot · " + saved + " · Verify company coverage" : "Create your first encrypted snapshot",
+      backupToday, 20],
+  ];
+  const complete = checks.filter(([, , ok]) => ok).length;
+  return <details className="panel setup-review">
+    <summary>
+      <strong>Setup checklist</strong>
+      <span>{complete} of {checks.length} checked</span>
+      <ChevronDown aria-hidden="true" />
+    </summary>
+    <div className="setup-rows">
+      {checks.map(([label, detail, ok, tab]) =>
+        <button key={label} onClick={() => go(tab)} className={ok ? "checked" : ""}>
+          {ok ? <CircleCheck aria-label="Checked" /> : <Circle aria-label="Review" />}
+          <span><strong>{label}</strong><small>{detail}</small></span>
+          <ArrowRight aria-hidden="true" />
+        </button>)}
+    </div>
+    <small>Check the backup after important changes. A daily snapshot may predate this company or its latest entries.</small>
+  </details>;
+}
 
 export function Overview({data,go}:{data:Workspace;go:(i:number)=>void}){
   const {products,sales,orders,jobs,costs,user}=data;
@@ -50,6 +118,7 @@ export function Overview({data,go}:{data:Workspace;go:(i:number)=>void}){
       <div className="actions"><button className="primary" onClick={()=>go(14)}><Plus/> Add or import products</button>
       <button onClick={()=>go(6)}><Users/>Invite team</button></div>
     </section>}
+    {can("company") && <SetupReview data={data} go={go} />}
     <section className="stats overview-stats">{tiles.map(([Icon,title,number,sub,target])=>
       <article key={title}><button onClick={()=>go(target)}><span><Icon/>{title}</span><ArrowUpRight/></button>
       <b>{number}</b><small>{sub}</small></article>)}</section>

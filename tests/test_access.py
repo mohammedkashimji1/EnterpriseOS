@@ -40,6 +40,48 @@ class AccessTests(ApiCase):
         )
         return other
 
+    def test_only_owner_can_inspect_setup_and_verify_backups(self):
+        for role in ("admin", "accountant", "warehouse", "factory", "engineer", "sales"):
+            with self.subTest(role=role):
+                client = self.member(role)
+                self.assertEqual(client.get("/api/company-check").status_code, 403)
+                self.assertEqual(client.get("/api/backups").status_code, 403)
+                self.assertEqual(client.post("/api/backups/verify", json={
+                    "company": "home", "name": "example.eos"
+                }).status_code, 403)
+        check = self.api.get("/api/company-check").json()
+        self.assertEqual(check["team"], dict(activated=6, pending=0, expired=0))
+        self.assertNotIn("login", str(check))
+        self.post("/api/auth/logout", {}, 200)
+        self.assertEqual(self.api.get("/api/company-check").status_code, 401)
+        self.assertEqual(self.api.post("/api/backups/verify", json={
+            "name": "example.eos", "company": "home"
+        }).status_code, 401)
+
+    def test_setup_is_scoped_and_training_label_survives_rename(self):
+        self.post("/api/companies", dict(name="Practice", examples=True))
+        workspace = self.api.get("/api/workspace").json()
+        org = workspace["user"]["org"]
+        self.assertTrue(workspace["user"]["training"])
+        self.post("/api/companies/rename", dict(name="New label"), 200)
+        self.assertTrue(self.api.get("/api/auth/session").json()["user"]["training"])
+        self.post("/api/team", dict(login="learner", name="Learner", role="sales"))
+        report = self.api.get("/api/company-check").json()
+        self.assertEqual(report["products"], len(workspace["products"]))
+        self.assertGreater(report["products"], 0)
+        self.assertEqual(report["team"], dict(activated=0, pending=1, expired=0))
+        self.post("/api/companies", dict(name="New company"))
+        self.assertEqual(self.api.get("/api/company-check", headers={
+            "X-Workspace": OWNER["login"] + ":" + org
+        }).status_code, 409)
+        real = self.api.get("/api/company-check").json()
+        self.assertEqual(real["products"], 0)
+        self.assertFalse(real["seller"])
+        self.assertEqual(real["team"], dict(activated=0, pending=0, expired=0))
+        current = self.api.get("/api/auth/session").json()["user"]
+        self.assertFalse(current["training"])
+        self.assertEqual([c["name"] for c in current["companies"] if c["training"]], ["New label"])
+
     def test_access_review_is_current_and_restricted(self):
         from backend.access import ACCESS
         review = self.api.get("/api/access-review").json()

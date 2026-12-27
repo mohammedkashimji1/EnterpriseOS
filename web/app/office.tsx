@@ -1472,10 +1472,32 @@ type Snapshot = {
   error: boolean;
   files: { name: string; size: number }[];
 };
+type SnapshotCheck = {
+  name: string;
+  schema: number;
+  includes_company: boolean;
+  products: number | null;
+};
 function Backups({ data, reload }: Props) {
   const { r, loading } = useData<Snapshot>("backups", data);
   const { show, feedback } = useSheet(reload);
   const [chosen, choose] = useState("");
+  const [checking, start] = useState("");
+  const [result, save] = useState<SnapshotCheck>();
+  const [error, fail] = useState("");
+  async function verify(name: string) {
+    if (checking) return;
+    start(name);
+    fail("");
+    save(undefined);
+    try {
+      save(await api<SnapshotCheck>("backups/verify", {name, company: data.user.org}));
+    } catch (err) {
+      fail(errorText(err));
+    } finally {
+      start("");
+    }
+  }
   if (!r) return loading;
   return (
     <div className="office stack">
@@ -1518,6 +1540,20 @@ function Backups({ data, reload }: Props) {
           Automatic backup failed. Check disk space and folder permissions.
         </p>
       )}
+      <section className="panel padded stack">
+        <h2>Check a saved backup</h2>
+        <p>Verify the checksum and database using this installation’s key. The check discards its temporary copy and leaves live records unchanged.</p>
+        {checking && <p role="status">Checking snapshot…</p>}
+        {error && <p role="alert">{error}</p>}
+        {result && <div role="status" className="count-log">
+          <strong>Snapshot verified</strong>
+          <small>{result.name} · Schema {result.schema}</small>
+          {result.includes_company && result.products !== null ?
+            <p>{data.user.company} is included with {num(result.products)} {result.products === 1 ? "product" : "products"}.</p> :
+            <p>This snapshot does not include {data.user.company}. Create a new backup to include this company.</p>}
+          <small>Verification checks the saved file. Later changes are only included in newer snapshots.</small>
+        </div>}
+      </section>
       <section className="panel">
         <Table
           head={["Local snapshot", "Size", "Action"]}
@@ -1532,7 +1568,11 @@ function Backups({ data, reload }: Props) {
               <td>{x.name}<small>{x.name.endsWith(".eos") ? "Encrypted" : "Legacy · Unencrypted"}</small></td>
               <td>{num(Math.ceil(x.size / 1024))} KB</td>
               <td>
-                <button onClick={() => choose(x.name)}>Recovery steps</button>
+                <div className="actions">
+                  {x.name.endsWith(".eos") &&
+                    <button disabled={!!checking} onClick={() => void verify(x.name)}>Verify snapshot</button>}
+                  <button onClick={() => choose(x.name)}>Recovery steps</button>
+                </div>
               </td>
             </tr>
           ))}

@@ -24,7 +24,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import access
-from .contracts import Confirm
+from .contracts import Confirm, Model, Name
 from .db import MIGRATIONS, ROOT, engine_for, migrate, transaction
 from .schema import TABLES
 from .service import IST, Conflict
@@ -147,7 +147,8 @@ def snapshots(folder, tag=None):
             for p in folder.iterdir()
             if PATTERN.fullmatch(p.name)
             and (tag is None or f"-{tag}-" in p.name)
-            and p.with_suffix(".sha256").is_file()
+            and p.is_file() and not p.is_symlink()
+            and p.with_suffix(".sha256").is_file() and not p.with_suffix(".sha256").is_symlink()
         ),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
@@ -286,7 +287,54 @@ async def scheduler(app, enabled):
             await daily()
 
 
+class SnapshotCheck(Model):
+    name: Name
+    company: Name
+
+
+def verify_snapshot(folder, tag, name, key, company):
+    """Inspect a listed encrypted backup without installing a recovery copy."""
+    with GUARD:
+        source = next((p for p in snapshots(folder, tag) if p.name == name and p.suffix == ".eos"), None)
+        if source is None:
+            raise Conflict("Select an encrypted snapshot from this installation and refresh the list.")
+        with tempfile.TemporaryDirectory() as tmp:
+            checked = Path(tmp) / "check.db"
+            open_backup(source, key, checked)
+            uri = checked.resolve().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as c:
+                included = c.execute("SELECT 1 FROM companies WHERE id=?", (company,)).fetchone()
+                return dict(
+                    name=source.name,
+                    schema=c.execute("SELECT MAX(version) FROM migrations").fetchone()[0],
+                    includes_company=bool(included),
+                    products=c.execute(
+                        "SELECT COUNT(*) FROM org_catalog WHERE org=?", (company,)
+                    ).fetchone()[0] if included else None,
+                )
+
+
 def install(api):
+    @api.post("/api/backups/verify", tags=["Recovery"])
+    def verify(doc: SnapshotCheck, request: Request):
+        """Check the stored snapshot with the installation key and discard the temporary copy."""
+        with access.authorized(request, "backup") as (s, user):
+            if doc.company != user["org"]:
+                raise Conflict("Company changed. Refresh before verifying this snapshot.")
+            folder = api.state.backup_folder
+            if not folder:
+                raise Conflict("Backups are disabled for this test instance.")
+            key = s.conn.exec_driver_sql("SELECT encoded FROM backup_key WHERE singleton=1").scalar_one()
+        try:
+            return verify_snapshot(folder, database_tag(api.state.db), doc.name, key, doc.company)
+        except Conflict:
+            raise
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            raise Conflict(
+                "Could not verify this snapshot. Keep it and check the matching checksum, "
+                "installation and app version. Try another snapshot or create a new one."
+            ) from exc
+
     @api.get("/api/backups")
     def status(request: Request):
         with access.authorized(request, "backup"):

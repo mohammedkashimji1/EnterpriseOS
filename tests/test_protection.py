@@ -77,6 +77,55 @@ class OwnerProtection(ApiCase):
             finally:
                 engine.dispose()
 
+    def test_setup_and_verification_without_restoring_or_exposing_secrets(self):
+        api = self.api
+        status = "/api/company-check"
+        check = "/api/backups/verify"
+        self.assertIsNone(api.get(status).json()["recovery_expires"])
+        self.assertFalse(api.get(status).json()["backup_enabled"])
+        self.post(check, dict(company="home", name="missing.eos"), 409)
+        secret = self.code()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "snapshots"
+            api.app.state.backup_folder = folder
+            self.assertIsNone(api.get(status).json()["backup_day"])
+            name = self.post("/api/backups", {})["name"]
+            doc = dict(name=name, company="home")
+            setup = api.get(status).json()
+            self.assertGreater(setup["recovery_expires"], access.clock())
+            self.assertEqual(setup["backup_day"], name.split("-")[1])
+            self.assertNotIn(secret, str(setup))
+            self.post(check, dict(doc, company="other"), 409)
+            self.post(check, dict(doc, name="../" + name), 409)
+            before = api.get("/api/workspace").json()
+            result = self.post(check, doc, 200)
+            self.assertEqual(result, dict(name=name, schema=len(db.MIGRATIONS),
+                                          includes_company=True, products=len(before["products"])))
+            self.assertEqual(before["orders"], api.get("/api/workspace").json()["orders"])
+            self.assertFalse((folder.parent / "recovered").exists())
+            self.assertEqual(len(list(folder.iterdir())), 2)
+            self.post("/api/companies", dict(name="Created after snapshot"))
+            org = api.get("/api/workspace").json()["user"]["org"]
+            result = self.post(check, dict(doc, company=org), 200)
+            self.assertFalse(result["includes_company"])
+            self.assertIsNone(result["products"])
+            self.assertEqual(api.get(status).json()["products"], 0)
+
+    def test_incomplete_or_unreadable_snapshot_is_not_verified(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.api.app.state.backup_folder = folder
+            name = self.post("/api/backups", {})["name"]
+            doc = dict(company="home", name=name)
+            target = folder / name
+            check = "/api/backups/verify"
+            target.write_bytes(b"incomplete test copy")
+            self.post(check, doc, 409)
+            target.with_suffix(".sha256").unlink()
+            self.post(check, doc, 409)
+            self.assertIsNone(self.api.get("/api/company-check").json()["backup_day"])
+            self.assertEqual(self.api.get("/api/backups").json()["files"], [])
+
     def test_no_live_secrets_in_restore(self):
         self.code()
         with tempfile.TemporaryDirectory() as tmp:

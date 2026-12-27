@@ -755,6 +755,13 @@ function Dashboard({ user }: { user: User }) {
           </div>
         </header>
         <div className="content">
+          {user.training && (
+            <div className="training-flag" role="note">
+              <TriangleAlert aria-hidden="true" />
+              <span><strong>Training company</strong> · Entries here stay with the examples.
+                {user.role === "owner" && " Use Workspace to switch to your business."}</span>
+            </div>
+          )}
           <div className="title">
             <div>
               <h1>{views[view][0]}</h1>

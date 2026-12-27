@@ -340,9 +340,9 @@ function ImportFields({ data }: {data: Workspace}) {
       <section className="sale-entry">
         <div><small>Import into</small><strong>{data.user.company}</strong></div>
         <p>Only new products will be added. Your existing catalogue, orders and accounts stay intact.</p>
-        {data.user.role==="owner" && data.products.length>0 && <small>
-          To keep your own products separate from training data, create an empty company in Workspace first.
-        </small>}
+        {data.user.training && <p className="training-flag">
+          Training company · Use example products here. Switch to your business before uploading real records.
+        </p>}
         <a className="template" href="/enterpriseos-products.csv"
            download="enterpriseos-products.csv"><Download /> Download blank CSV template</a>
         <details>
