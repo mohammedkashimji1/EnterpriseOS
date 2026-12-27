@@ -161,11 +161,31 @@ def check_delivery_history(page):
         dialog.get_by_role("link", name="Download delivery CSV template").click()
     template = download.value.path().read_text(encoding="utf-8-sig").strip()
     assert template.split(",") == HEADER
-    button(page, "Try 60 example orders").click()
     results = dialog.get_by_role("region", name="Delivery check results")
+    button(page, "Check company orders").click()
+    expect(results).to_contain_text("Company results")
+    expect(results).to_contain_text("open or partial")
+    assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth")
+
+    def summary(source):
+        with page.expect_download() as report:
+            button(page, "Download summary").click()
+        assert report.value.suggested_filename.startswith("delivery-review-" + source + "-")
+        raw = report.value.path().read_text(encoding="utf-8")
+        assert "PO-" not in raw and "price" not in raw and "order_id" not in raw
+        data = json.loads(raw)
+        assert data["source"] == source
+        return data
+
+    company = summary("company")
+    assert company["company"] and company["orders"] + sum(company["excluded"].values()) > 0
+    button(page, "Try 60 example orders").click()
     expect(results).to_contain_text("60 completed orders")
     expect(results).to_contain_text("Allow 3 days extra")
     expect(results).to_contain_text("Use promised date")
+    expect(results).to_contain_text("Last 10 checks")
+    sample = summary("example")
+    assert sample["orders"] == 60 and "company" not in sample
     assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth")
 
     def load_csv(rows):
@@ -181,11 +201,19 @@ def check_delivery_history(page):
     load_csv(row)
     expect(results).to_contain_text("Small supplier")
     expect(results).to_contain_text("More history needed")
+    assert summary("file")["orders"] == 1
+    load_csv("\n".join(row.replace("S-1,Small supplier", f"S-{i},Supplier {i:02}") for i in range(31)))
+    expect(results).to_contain_text("31 completed orders")
+    results.get_by_role("button", name="Show more suppliers", exact=False).click()
+    expect(results).to_contain_text("Supplier 30")
+    results.get_by_label("Find supplier").fill("Supplier 30")
+    expect(results.get_by_role("article")).to_have_count(1)
+    assert len(summary("file")["suppliers"]) == 31
     button(page, "Close").click()
     button(page, "Check delivery history").click()
     expect(results).to_have_count(0)
     button(page, "Close").click()
-    print("Mobile history template, example, validation and private CSV check passed")
+    print("Mobile company review, summary downloads, search, examples and CSV validation passed")
 
 
 def office(page):

@@ -98,8 +98,9 @@ def schedule_forecasts(history):
     for name, group in by_supplier.items():
         ordered = sorted(group, key=lambda x: (x["known"], x["id"]))
         window = deque(maxlen=30)
-        cursor = checks = error = baseline = 0
-        for item in sorted(group, key=lambda x: x["opened"]):
+        last_checks = deque(maxlen=10)
+        cursor = checks = error = baseline = better = tied = 0
+        for item in sorted(group, key=lambda x: (x["opened"], x["id"])):
             while cursor < len(ordered) and ordered[cursor]["known"] < item["opened"]:
                 window.append(ordered[cursor]["delay"])
                 cursor += 1
@@ -108,22 +109,45 @@ def schedule_forecasts(history):
                 # Keep buffers non-negative, but score the actual arrival date.
                 # A shipment two days early misses the promised date by two days.
                 actual = item.get("offset", item["delay"])
-                error += abs(median_low(window) - actual)
-                baseline += abs(actual)
+                predicted = abs(median_low(window) - actual)
+                promised = abs(actual)
+                error += predicted
+                baseline += promised
+                better += int(predicted < promised)
+                tied += int(predicted == promised)
+                last_checks.append((predicted, promised))
         recent = [item["delay"] for item in ordered[-30:]]
-        enabled = checks >= 5 and error < baseline
+        n = len(last_checks)
+        recent_error = sum(a for a, _ in last_checks)
+        recent_base = sum(b for _, b in last_checks)
+        # Compare totals before rounding. An old advantage can mask a recent
+        # change in delivery performance, even when the median is still high.
+        buffer = None
+        if checks < 5:
+            reason = "insufficient"
+        elif error >= baseline:
+            reason = "no_gain"
+        elif recent_error >= recent_base:
+            reason = "recent_no_gain"
+        else:
+            buffer = median_low(recent)
+            reason = "improved" if buffer else "on_time"
         results[name] = dict(
-            samples=len(recent), checks=checks,
+            samples=len(recent), checks=checks, reason=reason, buffer=buffer,
+            better=better, tied=tied, worse=checks - better - tied,
             error_days=round(error / checks, 2) if checks else None,
             promised_error=round(baseline / checks, 2) if checks else None,
-            buffer=median_low(recent) if enabled else None,
+            recent_checks=n,
+            recent_error_days=round(recent_error / n, 2) if n else None,
+            recent_promised_error=round(recent_base / n, 2) if n else None,
         )
     return results
 
 
-def report(orders, today=None):
-    today = today or business_day()
+def collect(orders, today):
+    """Use the same completed orders for live estimates and history reviews."""
     history = []
+    excluded = dict(open=0, missing_dates=0, invalid_dates=0)
     suppliers = {}
     deliveries = []
     for order in orders:
@@ -152,12 +176,17 @@ def report(orders, today=None):
         )
         deliveries.append(item)
         if pending:
+            excluded["open"] += 1
             stats["open"] += 1
             if due < today:
                 stats["overdue"] += 1
                 item["delay"] = (today - due).days
             continue
         receipts = order["receipts"]
+        if not receipts:
+            excluded["missing_dates"] += 1
+            item["estimated"] = True
+            continue
         item["estimated"] = any(not r["delivered_on"] for r in receipts)
         delivered = max(
             as_date(r["delivered_on"])
@@ -170,10 +199,20 @@ def report(orders, today=None):
         stats["completed"] += 1
         stats["on_time"] += int(delivered <= due)
         stats["late_days"] += item["delay"]
-        if not item["estimated"] and days >= 0:
-            known = max(delivered, max(business_day(r["created_at"]) for r in receipts))
-            if known <= today:
-                history.append(outcome(item["id"], name, opened, due, delivered, known))
+        if item["estimated"]:
+            excluded["missing_dates"] += 1
+            continue
+        known = max(delivered, max(business_day(r["created_at"]) for r in receipts))
+        if days < 0 or delivered < opened or known > today:
+            excluded["invalid_dates"] += 1
+            continue
+        history.append(outcome(item["id"], name, opened, due, delivered, known))
+    return suppliers, deliveries, history, excluded
+
+
+def report(orders, today=None):
+    today = today or business_day()
+    suppliers, deliveries, history, _ = collect(orders, today)
     schedule = schedule_forecasts(history)
     for name, stats in suppliers.items():
         stats["forecast"] = schedule.get(name)

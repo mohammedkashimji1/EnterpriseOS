@@ -223,6 +223,14 @@ def make_app(url=None, demo=False, setup_key=None):
         with access.authorized(request, "read") as (s, u):
             return assigned(service.orders(s, oid)[0], u)
 
+    @api.post("/api/suppliers/review", tags=["Purchasing"])
+    def review_suppliers(doc: delivery_history.CompanyHistory, request: Request):
+        """Evaluate the active company's purchases without returning order details."""
+        with access.authorized(request, "buy") as (s, user):
+            if doc.company != user["org"]:
+                raise service.Conflict("The active company changed. Refresh before checking history.")
+            return delivery_history.evaluate_company(service.orders(s))
+
     @api.post("/api/suppliers/evaluate", tags=["Purchasing"])
     def evaluate_deliveries(doc: delivery_history.HistoryFile, request: Request):
         """Compare estimated and promised dates using only the supplied CSV."""

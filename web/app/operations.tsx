@@ -424,10 +424,12 @@ function rate(part: number, total: number) {
 
 export function Suppliers({
   company,
+  companyName,
   report,
   inspect,
 }: {
   company?: string;
+  companyName: string;
   report: SupplyReport;
   inspect: (id: string) => void;
 }) {
@@ -475,7 +477,7 @@ export function Suppliers({
       <section className="panel">
         <div className="toolbar">
           <h2>Delivery performance</h2>
-          {company ? <DeliveryHistory company={company} /> : <small>Select a supplier to see its orders</small>}
+          {company ? <DeliveryHistory company={company} companyName={companyName} /> : <small>Select a supplier to see its orders</small>}
         </div>
         {suppliers.length ? (
           <div className="scroll">
@@ -534,7 +536,10 @@ export function Suppliers({
                       {s.forecast?.buffer != null ? <>
                         <strong>{s.forecast.buffer ? "+" + s.forecast.buffer + (s.forecast.buffer === 1 ? " day" : " days") : "Use promised date"}</strong>
                         <small>{s.forecast.checks} checks · {s.forecast.error_days}d average error vs {s.forecast.promised_error}d promised</small>
-                      </> : <small>{(s.forecast?.checks??0)<5?"More history needed":"Use promised date"}</small>}
+                      </> : <>
+                        <small>{(s.forecast?.checks ?? 0) < 5 ? "More history needed" : "Use promised date"}</small>
+                        {s.forecast?.reason === "recent_no_gain" && <small>No improvement in the last {s.forecast.recent_checks} checks</small>}
+                      </>}
                     </td>
                   </tr>
                 ))}
@@ -665,9 +670,10 @@ export function Suppliers({
           <p>
             An expected date adds the supplier’s median delay across up to 30 recent
             completed deliveries. We start testing after five deliveries and display
-            dates only when at least five historical checks beat the promised date
-            on mean absolute error. An early arrival also counts as a date error.
-            Overdue orders show the actual delay instead.
+            dates after at least five checks. The estimate must reduce average
+            date error both overall and in the latest ten checks (or all checks
+            if fewer). Early arrivals count as errors too. Overdue orders show
+            the actual delay instead.
           </p>
           {model.brier !== null && model.baseline !== null && (
             <p>

@@ -2,7 +2,7 @@
 
 A local manufacturing and sales workspace by Mohammed Kashimji. Manage products, purchasing, production, sales, billing and payroll in one private workspace.
 
-**Version 0.12.0 · Private local development build**
+**Version 0.13.0 · Private local development build**
 
 ## Start the full app on Windows
 
@@ -186,11 +186,15 @@ Record the actual delivery date on each receipt. The business calendar uses Indi
 
 The prototype requires 20 eligible deliveries, at least three examples of each outcome and three deliveries for the supplier being scored. The model must beat the overall late rate on Brier score across at least five historical checks. These are development thresholds. The sample data is intentionally too small to qualify. A missing score is not a zero risk estimate. All estimates are advisory and never trigger inventory or accounting decisions.
 
-**Expected by** adds an estimated delay to the promised date. Each supplier has a separate history of up to 30 recent eligible deliveries. After five deliveries, the app starts checking the median delay against each subsequent order. The planning buffer appears only when at least five checks show a lower mean absolute error than using the promised date alone. No date is shown for overdue or completed orders, or when evidence is insufficient. Actual lead times can still change.
+**Expected by** adds an estimated delay to the promised date. Each supplier has a separate history of up to 30 recent eligible deliveries. After five deliveries, the app starts checking the median delay against each subsequent order. The planning buffer requires at least five checks. The estimated dates must have a lower mean absolute error than the promised dates both overall and in the latest ten checks (or all available checks if fewer). A recent tie or loss stops the extra allowance, even when older orders still favour the estimate. Checks are ordered by order date, then order ID for same-day orders. No date is shown for overdue or completed orders, or when evidence is insufficient. Actual lead times can still change.
 
 ### Check your delivery history
 
-Owners and administrators can open **Suppliers → Check delivery history**. Choose **Try 60 example orders** to see a fictional comparison, or download the [blank CSV template](web/public/enterpriseos-delivery-history.csv). Enter one completed purchase per row for a single company. Use a UTF-8 CSV with up to 5,000 orders and 500 KB.
+Owners and administrators can open **Suppliers → Check delivery history → Check company orders**. The review uses the active company’s saved purchases and the same eligibility rules as live estimates. It counts open or partial orders, missing dates and inconsistent or future dates separately. Each completed purchase counts once, even if it arrived in several shipments. A new company can run the check with no orders.
+
+The result shows the order date range, how often the estimate was closer, tied or worse, and how recent performance compares with the full history. **Download summary** saves all suppliers, including those outside the current search, in a JSON file labelled by source and check date. It includes supplier names and, for saved purchases, the company name. It omits individual order IDs and costs. Keep this file private.
+
+Choose **Try 60 example orders** to see a fictional comparison, or download the [blank CSV template](web/public/enterpriseos-delivery-history.csv). Enter one completed purchase per row for a single company. Use a UTF-8 CSV with up to 5,000 orders and 500 KB.
 
 | Column | What to enter |
 | --- | --- |
@@ -264,5 +268,5 @@ This is a private, single-computer prototype. Different employees sign in on the
 
 The app supports whole-unit quantities, up to 20 products per sales order, whole-order or per-dispatch invoicing, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
-1. Validate the estimates on representative company records before using the suggested allowances in purchasing.
+1. Run **Check company orders** on representative company records and review recent accuracy before using the suggested allowances in purchasing.
 2. Review access controls before any network deployment.

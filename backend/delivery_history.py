@@ -15,8 +15,11 @@ MAX_ROWS = 5000
 MAX_BYTES = 500_000
 
 
-class HistoryFile(Model):
+class CompanyHistory(Model):
     company: Name
+
+
+class HistoryFile(CompanyHistory):
     content: str = Field(min_length=1, max_length=MAX_BYTES)
 
 
@@ -72,9 +75,23 @@ def read_history(content, today):
 
 
 def evaluate_file(content):
-    history = read_history(content, business_day())
+    today = business_day()
+    return summarize(read_history(content, today), today)
+
+
+def evaluate_company(orders):
+    today = business_day()
+    _, _, history, excluded = suppliers.collect(orders, today)
+    return summarize(history, today, excluded)
+
+
+def summarize(history, today, excluded=None):
     forecasts = suppliers.schedule_forecasts(history)
     return {
+        "as_of": today,
+        "first_order": min((row["opened"] for row in history), default=None),
+        "last_order": max((row["opened"] for row in history), default=None),
+        "excluded": excluded,
         "orders": len(history),
         "risk": suppliers.evaluate(history),
         "suppliers": [

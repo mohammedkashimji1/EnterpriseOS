@@ -66,7 +66,20 @@ export type SupplyReport = {
     open: number;
     overdue: number;
     late_days: number;
-    forecast: {samples:number; checks:number; buffer:number|null; error_days:number|null; promised_error:number|null} | null;
+    forecast: {
+      samples: number;
+      checks: number;
+      buffer: number | null;
+      reason: "improved" | "on_time" | "insufficient" | "no_gain" | "recent_no_gain";
+      better: number;
+      tied: number;
+      worse: number;
+      error_days: number | null;
+      promised_error: number | null;
+      recent_checks: number;
+      recent_error_days: number | null;
+      recent_promised_error: number | null;
+    } | null;
   }[];
   deliveries: {
     id: string;

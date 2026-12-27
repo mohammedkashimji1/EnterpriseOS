@@ -919,7 +919,9 @@ function Dashboard({ user }: { user: User }) {
             <Production data={data} selection={selection} reload={reload} />
           ) : view === 9 && data.suppliers ? (
             <Suppliers
+              key={data.user.org}
               company={can("buy") ? data.user.org : undefined}
+              companyName={data.user.company}
               report={data.suppliers}
               inspect={(id) => {
                 const order = orders.find((o) => o.id === id);
