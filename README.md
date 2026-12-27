@@ -86,7 +86,7 @@ Start with the [blank CSV](web/public/enterpriseos-products.csv), [furniture cat
 ```csv
 sku,name,kind,unit,category,description,opening,opening_cost_inr,price_inr,minimum
 FUR-C02,Steel leg,Component,pcs,Hardware,Black powder coat,12,240,,16
-FUR-F01,Oak writing desk,Finished,pcs,Desks,Two drawers,8,,6499,3
+FUR-F01,Double-drawer oak desk,Finished,pcs,Desks,Two drawers,8,,6499,3
 ```
 
 ## Architecture and development

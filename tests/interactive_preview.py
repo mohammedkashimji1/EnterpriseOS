@@ -36,13 +36,24 @@ def check_demo(browser):
         click("Items at or below minimum 3")
         shows("3 of 11 products")
         click("Upload catalogue")
-        for label, product in (("Furniture (10)", "Oak writing desk"),
-                               ("LED lighting (10)", "Reading lamp")):
+        for label, product in (("Furniture (10)", "Double-drawer oak desk"),
+                               ("LED lighting (10)", "USB reading lamp")):
             click(label)
             shows("10 new products")
             shows("5 components · 5 finished products")
             shows(product)
             layout()
+            accept()
+            shows("10 products imported into Aero Works.")
+            click("Upload catalogue")
+        click("Try sample file")
+        shows("1 component · 1 finished product")
+        accept()
+        shows("33 of 33 products")
+        page.reload()
+        click("Products")
+        shows("11 of 11 products")
+        click("Upload catalogue")
         click("Try sample file")
         shows("1 component · 1 finished product")
         accept()
