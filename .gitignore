@@ -16,3 +16,8 @@ data/
 *.log
 next-env.d.ts
 .ruff_cache/
+*.eos
+*.eos.sha256
+*.db-wal
+*.db-shm
+dist/

@@ -1,4 +1,4 @@
-"""Build a private distribution from a clean CI checkout."""
+"""Build the Windows distribution from a clean CI checkout."""
 
 import hashlib
 import os
@@ -25,6 +25,14 @@ def main():
         "requirements.txt", "requirements-postgres.txt", "EnterpriseOS-Preview.html",
     ):
         shutil.copyfile(name, target / name)
+    for relative in (
+        "docs/guide.md", "docs/lesson-01.md", "docs/index.html",
+        "docs/samples/Furniture.csv", "docs/samples/LED-Lighting.csv",
+        "web/public/enterpriseos-products.csv", "web/public/enterpriseos-delivery-history.csv",
+    ):
+        destination = target / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(relative, destination)
     with TemporaryDirectory() as tmp:
         archive = Path(tmp) / "web.zip"
         with ZipFile(archive, "w", compression=ZIP_DEFLATED) as z:

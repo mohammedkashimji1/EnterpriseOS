@@ -14,6 +14,7 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 from backend.app import make_app
+from tests.interactive_preview import check_demo
 
 
 def button(page, label):
@@ -707,6 +708,7 @@ def main():
                 time.sleep(0.05)
             app.state.backup_folder = Path(directory) / "isolated-backups"
             browser = p.chromium.launch(executable_path=shutil.which("google-chrome"))
+            check_demo(browser)
             page = browser.new_page()
             page.set_default_timeout(8000)
             errors = []
