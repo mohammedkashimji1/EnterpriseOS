@@ -6,7 +6,6 @@ import {
   Plus,
   Printer,
   Search,
-  Send,
 } from "lucide-react";
 import {
   api,
@@ -1601,113 +1600,6 @@ function Backups({ data, reload }: Props) {
   );
 }
 
-type Reply = { source: string; lines: string[]; suggestions: string[] };
-function Assistant({ data }: Props) {
-  const [month, set] = useState(data.today.slice(0, 7)),
-    [question, write] = useState(""),
-    [reply, answer] = useState<Reply>(),
-    [busy, wait] = useState(false),
-    [error, fail] = useState("");
-  const can = (s: string) => data.user.permissions.includes(s);
-  const suggestions = [
-    "Which items have low stock?",
-    ...(can("finance")
-      ? [
-          "What is our profit or loss?",
-          "Which invoices are unpaid?",
-          "What are our production costs?",
-          "How much salary is unpaid?",
-        ]
-      : []),
-    ...(can("sell") || can("dispatch")
-      ? ["How many sales orders are awaiting dispatch?"]
-      : []),
-    ...(can("design") ? ["How many units can we build now?"] : []),
-    ...(can("read") ? ["Which suppliers have overdue deliveries?"] : []),
-  ];
-  async function ask(q: string) {
-    if (busy || q.trim().length < 2) return;
-    wait(true);
-    fail("");
-    answer(undefined);
-    write(q);
-    try {
-      answer(
-        await api<Reply>("advisor", { question: q.trim(), period: month }),
-      );
-    } catch (e) {
-      fail(errorText(e));
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <div className="office stack">
-      <section className="panel padded stack">
-        <div className="split">
-          <h2>Ask about your records</h2>
-          {can("finance") && (
-            <Month
-              month={month}
-              set={(v) => {
-                set(v);
-                answer(undefined);
-              }}
-              max={data.today.slice(0, 7)}
-            />
-          )}
-        </div>
-        <form
-          className="ask"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void ask(question);
-          }}
-        >
-          <input
-            aria-label="Business question"
-            required
-            minLength={2}
-            maxLength={200}
-            placeholder="Which items have low stock?"
-            disabled={busy}
-            value={question}
-            onChange={(e) => {
-              write(e.target.value);
-              answer(undefined);
-            }}
-          />
-          <button className="primary" disabled={busy}>
-            <Send />
-            Ask
-          </button>
-        </form>
-        {error && <p role="alert">{error}</p>}
-        {reply && (
-          <div className="reply" aria-live="polite">
-            <h2>{reply.source}</h2>
-            {reply.lines.map((l, i) => (
-              <p key={i}>{l}</p>
-            ))}
-          </div>
-        )}
-        <div className="questions">
-          {(reply?.suggestions || suggestions).map((q) => (
-            <button disabled={busy} key={q} onClick={() => void ask(q)}>
-              {q}
-            </button>
-          ))}
-        </div>
-        <small>
-          Local text matching selects a supported question. The server
-          calculates answers from saved records. Month applies to profit and
-          payroll. Other answers show current totals. This assistant has
-          read-only access.
-        </small>
-      </section>
-    </div>
-  );
-}
 export function Office(props: Props & { view: number }) {
   const Screen =
     props.view === 16
@@ -1718,8 +1610,6 @@ export function Office(props: Props & { view: number }) {
           ? Pay
           : props.view === 19
             ? Profit
-            : props.view === 20
-              ? Backups
-              : Assistant;
+            : Backups;
   return <Screen {...props} />;
 }

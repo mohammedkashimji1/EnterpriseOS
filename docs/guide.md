@@ -118,7 +118,7 @@ Check your tax treatment and document requirements with your accountant before l
 
 - **Attendance & pay** uses employee accounts in the selected company. Mark each working date. Present and paid leave count as one day, half days count as 0.5 and unmarked or absent days contribute zero. You can change a date before finalising. Review omissions and select a completed month to finalise. Gross pay is daily pay times paid days plus bonus. Enter a fixed deduction, a percentage of gross pay or both. The rate includes the bonus in its base. The app rounds the percentage amount to the nearest paise and adds the fixed deduction. Review the preview and avoid entering the same deduction twice. Finalising locks attendance and pay for that employee and month. Record payment only after paying the employee separately.
 - **Profit & loss** shows the selected month's invoiced revenue before GST, less the unit costs entered when invoicing, operating expenses and gross payroll. Mark payroll already included in product costs to avoid counting those wages twice. Enter other expenses once. Credit notes reduce revenue in the month of issue. Only restocked items reverse the associated product cost. Net collections use payment, reversal and refund dates and appear separately. Unbilled shipments and pending payroll are excluded. This is a management report based on entered values. It does not perform statutory payroll calculations, bank reconciliation or a full ledger close.
-- **Ask EnterpriseOS** matches a question locally to eight supported topics using TF-IDF similarity. Try “Which invoices are unpaid?” or “How many units can we build now?” Answers use records available to the signed-in role. The selected month applies to profit and payroll. The other topics use current data. The assistant has no external model connection and cannot change records.
+- **Ask AI** checks workspace records and suggests next steps. See [examples and limits](#ask-ai).
 
 ## Back up and recover
 
@@ -146,6 +146,26 @@ $env:ENTERPRISEOS_DB = "sqlite:///" + $copy.FullName.Replace("\", "/")
 ```
 
 Sign in using the password in effect at backup time. Check companies, stock, invoices, payments and payroll. Renew pending invitations, generate a fresh owner recovery code and save the new backup key if you adopt this copy. Retain the earlier key for older snapshots. Stop with Ctrl+C and close this PowerShell window to clear the temporary database setting. The regular launcher continues to use the original database. Recovery does not overwrite the original or import records into PostgreSQL.
+
+## Ask AI
+
+Use the floating **Ask AI** button on desktop or mobile. In the installed application, **Ask EnterpriseOS** opens a larger chat. Choose a suggested question or type your own in English. Press Enter to send. Use **Close** or Escape to return to work. The bin icon clears the conversation.
+
+| Try this | What to check |
+| --- | --- |
+| What should I do first? | A suggested order for reviewing visible alerts, with supporting record IDs. |
+| Which items have low stock? | Available units at or below a positive minimum. Zero means alerts are off. |
+| WHL-05 | On-hand, reserved and available units for that SKU in Aero Works. |
+| Can we build 200 chairs? | In the demo, compare current capacity, missing parts and quantities on order. Follow with “What about 175?” |
+| SO-1024 | Sample order status and quantities awaiting dispatch. |
+| How do I upload products? | Catalogue instructions for owners and administrators. |
+| Which invoices are unpaid? | Outstanding customer balances in the installed app for finance roles. |
+
+Use the **Source** button under a response to inspect the corresponding screen. A reply reflects the records at the time of the question. Ask again after a change. The report month applies only to profit and payroll. For production, use a full model name if there are multiple designs. Each revision uses the same available parts.
+
+The assistant cannot alter stock, approve invoices, pay staff or contact anyone. Its suggestions are prompts to review records. It cannot answer arbitrary external questions or guarantee future outcomes. A missing, ambiguous or unsupported query should prompt clarification. Check the matched record, period and permissions before relying on an answer.
+
+Questions are processed locally. A browser with an already available language model may use the typed question and a list of permitted topics to suggest a clearer question. The model receives no separate company records. Answers come from fixed calculations and workflow instructions. The full app refreshes the signed-in workspace and sends only predefined report questions and the period to its local reporting endpoint. The demo uses sample data in this tab. Conversations stay in memory and clear when you switch roles or companies, reload, sign out or clear the chat. Do not paste credentials into chat.
 
 ## Access and companies
 
@@ -262,6 +282,8 @@ npm.cmd install --prefix .runtime --ignore-scripts --no-fund --no-audit @embedde
 Keep local databases, runtime files and credentials out of Git. Switching databases does not transfer data. Back up local data before upgrading. At startup, migration 2 copies the original business records into the first company and retains the original tables as an upgrade snapshot. Subsequent writes use the company-specific tables. Migration 3 adds delivery dates, production orders, component commitments and receipt lot issues. It leaves existing receipt quantities intact. Migration 4 adds production costs, supplier returns and credits. Migration 5 adds roles, products, opening balances and sales orders. Existing component SKUs are carried forward. Migration 6 adds contacts, billing, payments, attendance, payroll and expenses. Migration 7 adds owner recovery and a per-database backup key. Migration 8 adds count history and lot tracking. Migration 9 adds payment reversals and pay deduction rates. Migration 10 adds sales lines, shipment and return history, customer credits and refunds. Older orders become single-line orders. Each previously dispatched order gets one historical shipment. Existing invoice details remain intact. Migration 11 links invoices and customer returns to dispatches and records inspection decisions. Prior invoices retain whole-order coverage and historical returns keep their stock effect. Migration 12 adds a repair and disposal register. Earlier damaged returns await action until an employee records what happened to them.
 
 ### Checks
+
+After editing the chat modules in `web/app`, run `python -m tests.sync_assistant` to embed them in the offline demo. Run `node --test tests/agent.test.mjs` for the question, calculation and permission checks. Browser tests check that the embedded version matches the modules.
 
 ```powershell
 .venv\Scripts\python.exe local.py test

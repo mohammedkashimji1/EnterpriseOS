@@ -59,6 +59,7 @@ import { Dialog } from "./dialog";
 import { FinishedGoods, Returns, Reconciliation } from "./registers";
 import { Overview, Products, Sales } from "./commerce";
 import { Office } from "./office";
+import { Assistant } from "./assistant";
 const views = [
   [
     "Purchase orders",
@@ -895,7 +896,20 @@ function Dashboard({ user }: { user: User }) {
               ))}
             </section>
           )}
-          {view >= 16 ? (
+          <Assistant
+            data={data}
+            page={views[view][0]}
+            inline={view === 21}
+            go={(title) => {
+              const index = views.findIndex(([name]) => name === title);
+              if (index >= 0 && visibleTabs[index]) {
+                go(index);
+                void reload();
+                window.scrollTo(0, 0);
+              }
+            }}
+          />
+          {view === 21 ? null : view >= 16 ? (
             <Office
               key={view}
               view={view}

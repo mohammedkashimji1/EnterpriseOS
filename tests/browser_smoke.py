@@ -5,6 +5,7 @@ import os
 import secrets
 import shutil
 import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -288,6 +289,11 @@ def office(page):
     button(page, "Finalise payroll").click()
     expect(page.locator(".stats")).to_contain_text("₹500")
     expect(page.locator(".stats")).to_contain_text("₹450")
+    button(page, "Ask AI").click()
+    page.get_by_label("Business question").fill("Which invoices are unpaid?")
+    button(page, "Send question").click()
+    expect(page.locator(".reply")).to_contain_text("2,000.00")
+    button(page, "Close assistant").click()
     button(page, "Ask EnterpriseOS").click()
     button(page, "Which invoices are unpaid?").click()
     expect(page.locator(".reply")).to_contain_text("2,000.00")
@@ -683,6 +689,7 @@ def commerce(page):
 def main():
     if not os.environ.get("CI"):
         raise RuntimeError("Run this check in a disposable CI checkout.")
+    subprocess.run(["node", "--test", "tests/agent.test.mjs"], check=True)
     with (
         TemporaryDirectory() as directory,
         socket.socket() as sock,

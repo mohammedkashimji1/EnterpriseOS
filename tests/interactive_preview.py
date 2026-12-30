@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 
 from playwright.sync_api import expect
+from tests.sync_assistant import DEMO, bundled_demo
 
 
 def check_demo(browser):
+    assert DEMO.read_text(encoding="utf-8") == bundled_demo(), "Run python -m tests.sync_assistant"
     for width in (1440, 390):
         page = browser.new_page(viewport={"width": width, "height": 930})
         page.set_default_timeout(4500)
@@ -32,6 +34,32 @@ def check_demo(browser):
         if errors:
             raise RuntimeError(errors)
         expect(page.get_by_role("heading",name="Dashboard")).to_be_visible()
+        layout()
+        click("Ask AI")
+        chat = page.get_by_role("dialog", name="EnterpriseOS assistant")
+        expect(chat).to_be_visible()
+        box = chat.bounding_box()
+        assert box and box["x"] >= 0 and box["x"]+box["width"] <= width+1
+        def ask(question, expected):
+            field("Business question").fill(question)
+            field("Business question").press("Enter")
+            expect(chat.locator(".reply").last).to_contain_text(expected)
+        ask("How many chairs can we build?", "180 buildable")
+        ask("What about 200?", "50 uncovered")
+        ask("WHL-05", "900 pcs available")
+        ask("What are sales tomorrow?", "can’t verify")
+        ask("Which items have low stock?", "3 items")
+        click("Source · Products ↗")
+        expect(page.get_by_role("heading", name="Products", exact=True)).to_be_visible()
+        field("Preview role").select_option(label="Salesperson")
+        click("Ask AI")
+        expect(chat.locator(".reply")).to_have_count(0)
+        ask("How many units can we build now?", "can’t verify")
+        click("Clear conversation")
+        expect(chat.locator(".reply")).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(chat).not_to_be_visible()
+        field("Preview role").select_option(label="Owner")
         layout()
         click("Items at or below minimum 3")
         shows("3 of 11 products")
@@ -105,6 +133,9 @@ def check_demo(browser):
         field("Quantity").fill("5")
         shows("Total ₹502.50")
         click("Book order")
+        click("Ask AI")
+        ask("DESK-01", "7 pcs available")
+        click("Close assistant")
         click("Products")
         shows("7 pcs")
         click("Sales orders")

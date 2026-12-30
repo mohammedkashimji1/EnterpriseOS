@@ -292,7 +292,7 @@ i {
 .content {
   max-width: 1500px;
   margin: auto;
-  padding: 30px 3.2%;
+  padding: 30px 3.2% 96px;
 }
 .title {
   margin-bottom: 26px;
@@ -692,7 +692,7 @@ dialog table {
     font-size: 13px;
   }
   .content {
-    padding: 22px 16px;
+    padding: 22px 16px 88px;
   }
   .title {
     flex-wrap: wrap;

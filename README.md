@@ -38,7 +38,9 @@ The [standalone demo](docs/index.html) runs entirely in the browser. Its role sw
 
 - **Delivery risk** uses a categorical naive Bayes classifier trained on eligible completed purchases for the current company. It considers supplier and promised lead time. Historical checks only use information that was available at the time.
 - **Delivery dates** use recent median delays. The app recommends a planning allowance only after enough historical checks show that it improves date accuracy both overall and recently. Try 60 example orders or use the [delivery history template](web/public/enterpriseos-delivery-history.csv).
-- **Ask EnterpriseOS** matches questions to eight supported topics using TF-IDF similarity. Ask “Which invoices are unpaid?” or “How many units can we build now?” Answers respect the employee's permissions. The assistant is read-only and uses no external AI service.
+- **Ask AI** opens a read-only chat from any workspace. Try “What should I do first?”, “Which items have low stock?” or “Can we build 200 chairs?” in Aero Works, then ask “What about 210?”. Use a SKU or order ID to check a specific record. Each report links to its source screen. The full app also offers a larger **Ask EnterpriseOS** view and permission-checked financial reports.
+
+The assistant matches English questions locally with TF-IDF and looks up records or documented steps. A compatible browser with an already available on-device language model can propose a question for you to confirm when matching fails. It cannot supply facts, execute actions or access the database. No cloud AI key is needed. This assistant can misunderstand wording and cannot verify general knowledge, predictions or arbitrary date ranges. Check source records before making decisions. [See examples and limits](docs/guide.md#ask-ai).
 
 ## Employee roles
 
