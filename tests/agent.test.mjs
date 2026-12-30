@@ -94,3 +94,16 @@ test("report tool uses the selected month and rejects unexpected responses",asyn
   s.report=async()=>({source:"Unknown",lines:["unsafe"]});
   await assert.rejects(advise(s,"profit",null,"2026-03"));
 });
+
+test("business wording preserves qualifiers and separates invoice types",async()=>{
+  const s={...data(),demo:false};
+  assert.match(text(await advise(s,"Top selling products")),/SHF-04.*3 pcs/);
+  assert.match(text(await advise(s,"Which products are low on stock?")),/SHF-04/);
+  assert.match(text(await advise(s,"What invoices are pending?")),/Which invoice check/);
+  assert.match(text(await advise(s,"Which supplier is late?")),/PO-1041/);
+  assert.match(text(await advise(s,"What are my pending sales orders?")),/SO-1024/);
+  assert.match(text(await advise(s,"How many chairs can we produce?")),/180 buildable/);
+  assert.match(text(await advise(s,"How many boats can we produce?")),/couldn’t match/);
+  assert.match(text(await advise(s,"How do I import my database?")),/Upload catalogue/);
+  assert.match(text(await advise(s,"Which products are out of stock?")),/0 items/);
+});

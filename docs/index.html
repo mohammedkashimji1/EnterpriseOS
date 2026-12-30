@@ -909,6 +909,9 @@ h1{font-size:26px}h2{font-size:17px}.summary article{padding:14px 11px}.stats sp
 const prompts = {
   focus: "What should I do first?",
   improve: "How can I improve sales?",
+  top: "What are my top selling products?",
+  empty: "Which products are out of stock?",
+  terms: "What does available stock mean?",
   low: "Which items have low stock?",
   stock: "Show available inventory",
   sales: "Which sales orders need dispatch?",
@@ -932,6 +935,9 @@ const prompts = {
 };
 
 const examples = {
+  top: "best sellers|best selling products|which products sell the most|top sellers|top selling items|most popular product|what has sold the most|top products by units sold",
+  empty: "out of stock|zero stock|what has run out|which items are out of stock|products with no stock|what is unavailable",
+  terms: "what is reserved stock|what is available stock|difference between available and reserved stock|what does reserved mean|what is on hand|what is a sku|what does sku mean|explain stock|what is stock",
   improve: "increase sales|how can i increase my sales|give me sales advice|how to boost sales|grow sales|how do i get more sales|how do i improve my sales|suggest ways to improve sales",
   focus: "priorities|what needs attention today|give me advice|suggestions|recommend next steps|summary|dashboard|what should i focus on|help me decide what to do next|any issues|give me a business overview",
   low: "low stock|what should i reorder|restock|replenish|which products are running low|low inventory|stock alerts|what should we buy|which items need restocking|below minimum|running out of stock|shortages",
@@ -956,10 +962,27 @@ const examples = {
   help: "hi|hello|hey|help|thanks|how does this work|what is enterpriseos|what can i ask|who are you",
 };
 
+// Phrasings that carry the same scope. Maintain separate intents for empty
+// inventory, reorder alerts, and stock that is merely reserved.
+const variants = {
+  focus: "how can i improve my business|what should i do today|suggest improvements|what are my priorities|how is my business doing|what should i do now|give me suggestions|any recommendations|what needs my attention|give me a summary of my business",
+  low: "products low on stock|low stock products|how can i reduce stockouts|which products are low in stock|what stock should i order|which products do i need to reorder|what items should i restock|stock running low|low stock items|which products need replenishment",
+  stock: "how much inventory is left|how many items are available|which products are available|what products do i have|how many items are in my inventory|current stock|inventory summary",
+  sales: "pending sales orders|orders pending dispatch|orders ready for dispatch|what are my sales|how many orders are pending|sales summary|what are my total sales|how much have we sold|total sales|sales report",
+  supply: "which supplier is late|which delivery is overdue|pending overdue deliveries|any late deliveries|overdue suppliers",
+  build: "how much can we produce|what can i produce today|how much can we build today|which part limits production|how many units can we produce|what is our build capacity|production limit|what can i build today",
+  import: "where can i upload a product|how do i upload my own dataset|how to import a database|how do i import my own data|how can i upload a file|how do i add a new product|how do i import a csv file|upload my product catalogue|how do i upload my products|import a csv|add my own products",
+  profit: "how much profit did i make this month|what is the profit loss this month|monthly profit|how much profit have we made|what is our net profit|what is my profit this month",
+  unpaid: "what customer invoices are pending|how much money is outstanding|which customers owe us money|unpaid customer invoices",
+  help: "how do i use this app|what is this project|how does enterpriseos work|how can you help me|what can you help me with|how to use enterpriseos|how do you work|what are your features|what can you do for me",
+};
+for (const [key,more] of Object.entries(variants)) examples[key]+="|"+more;
+
 // Finite permissions, never inferred from a prompt or a model response.
 function topics(s) {
   const allowed = ["focus", "low", "stock"];
-  if (s.sales) allowed.push("sales","improve");
+  if (s.sales) allowed.push("sales","improve","top");
+  allowed.push("empty","terms");
   if (s.designs) allowed.push("build");
   if (s.deliveries) allowed.push("supply");
   if (s.holds) allowed.push("holds");
@@ -1130,7 +1153,7 @@ function matchRecord(s,q) {
   }
   const {row,token,type} = refs.find(r=>r.type==="hold") || refs[0];
   const rest = terms(search.replace(" "+token+" "," ").trim());
-  const supported = type==="product" ? "product sku details item stock have available availability left units quantity hand reserved inventory how much price selling check remaining"
+  const supported = type==="product" ? "product sku details item stock have available availability left units quantity hand reserved inventory how much price selling check remaining pcs"
     : "order delivery purchase sales status customer open pending details invoice hold held on ship dispatch supplier due blocked check delayed late";
   if (rest.some(w=>!supported.split(" ").includes(w))) return unknown(topics(s));
   if (type==="product") return productAnswer(row,q);
@@ -1150,7 +1173,10 @@ function buildRequest(s,q,previous) {
   const label = (m[2]||"").replace(/ (today|now|right now)$/,"");
   let model;
   if (label && !/^(units?|items?|products?|now|today)$/.test(label)) {
-    const matches = [...new Set(s.designs.filter(d=>[clean(d.model),clean(d.model)+"s",...s.demo?["chair","chairs","task chairs","task chair"]:[]].includes(label)).map(d=>d.model))];
+    const matches = [...new Set(s.designs.filter(d=>{
+      const full=clean(d.model);
+      return [full,full+"s",...(full==="aero task chair"?["chair","chairs","task chairs","task chair"]:[])].includes(label);
+    }).map(d=>d.model))];
     if (matches.length!==1) return unknown(["build"],"I couldn’t match that to one visible design. Use its full name from Build planner.");
     model=matches[0];
   }
@@ -1169,9 +1195,14 @@ async function advise(s,question,previous,month,model) {
     return unknown(keys,"I’m read-only. I can explain steps and check records, but I can’t change anything or send messages.");
   if (/\b(forecast|predict|future|tomorrow|yesterday|next (week|month|year)|last (week|month|year)|guarantee|will)\b/.test(q))
     return unknown(keys,"I can’t verify that time range or predict future results. Ask about current records"+(s.report?" or select a reporting month for profit and payroll.":"."));
+  const named = q.match(/^how many (.+?) can (?:we|i) (?:build|produce|make|manufacture)(?: (?:now|today|right now))?$/);
+  if (named && s.designs) q="build "+named[1];
   const target = buildRequest(s,q,previous);
   if (target) return target;
-  if (s.designs && /^(how many |what )?(chairs|aero task chairs|task chairs|units) can (we|i) (build|produce|make|manufacture)( (now|today|right now))?$/.test(q) && (s.demo||q.includes("units"))) q=clean(prompts.build);
+  if (["invoices","pending invoices","which invoices are pending","what invoices are pending","invoice status"].includes(q)) {
+    const choices=["holds","unpaid"].filter(k=>keys.includes(k));
+    return unknown(choices.length?choices:keys,"Which invoice check do you need? Supplier holds and unpaid customer invoices are different. Choose an available question or enter a record ID.");
+  }
   const key = classify(q);
   if (!key) {
     const row = matchRecord(s,q);
@@ -1213,10 +1244,31 @@ async function advise(s,question,previous,month,model) {
     ...list(small,p=>`${balance(p)} · minimum ${num(p.minimum)}`)],
     small.length?"Review "+small[0].sku+" first. Check reservations and incoming stock before replenishing.":"Set minimums for products you want to track.",[prompts.stock]);
   if (key==="stock") return reply("Products",[count(s.products.length,"visible product")+".",...list(s.products,balance)],"Ask about an exact SKU for its stock breakdown.",[prompts.low]);
+  if (key==="terms") return reply("Products",["A SKU identifies one product. On hand is the physical quantity. Reserved units have already been allocated. Available stock is on hand minus reservations.","Incoming orders are separate until someone records the receipt."],"Use the available figure when promising stock to a customer.",[prompts.low,prompts.empty]);
+  if (key==="empty") {
+    const empty = s.products.filter(p=>p.available===0);
+    return reply("Products",[count(empty.length,"item")+" with no available units.",...list(empty,p=>p.sku+" · "+p.name+" · "+num(p.booked)+" reserved")],"Check reservations before deciding to replenish. This includes products without a minimum.");
+  }
   if (key==="build") return {...capacity(s),context:{key}};
   if (key==="supply") return reply(s.deliveryPage,[count(late.length,"overdue delivery","overdue deliveries")+".",...list(late,deliveryLine)],late.length?"Confirm the outstanding quantities and revised dates with suppliers before scheduling production.":"Keep checking open orders against their due dates.");
   if (key==="holds") return reply("Invoice review",[count(s.holds.length,"invoice")+" on hold.",...list(s.holds,invoiceLine)],s.holds.length?"Compare billed quantities and agreed prices with actual receipts before approval.":"Review ready invoices against their receipts.");
   if (key==="jobs") return reply("Production orders",[count(jobs.length,"reserved production order")+".",...list(jobs,j=>`${j.id} · ${num(j.quantity)} units`)],"Reserved parts are excluded from new build capacity.");
+  if (key==="top") {
+    const bySku=new Map();
+    for (const o of s.sales) for (const l of o.lines) {
+      const net=l.sent-l.returned;
+      if (!Number.isSafeInteger(net)||net<0) return unknown(keys);
+      bySku.set(l.sku,(bySku.get(l.sku)||0)+net);
+    }
+    const ranked=[...bySku].filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]);
+    return reply("Sales orders",[
+      ranked.length?"By quantity dispatched after returns, across visible orders.":"No net dispatched units in the orders I can see.",
+      ...list(ranked,([sku,n])=>{
+        const item=s.products.find(p=>p.sku===sku);
+        return sku+" · "+(item?item.name+" · ":"")+num(n)+" "+(item?.unit||"units");
+      })
+    ],"Quantities can use different units. Check product units and margins before comparing performance.",[prompts.sales]);
+  }
   if (key==="improve") {
     const sellable = s.products.filter(p=>p.kind==="Finished" && p.available>0 && !low(p)).sort((a,b)=>b.available-a.available);
     const lines = [count(open.length,"order")+" awaiting dispatch. "+count(sellable.length,"finished product")+" available without a low-stock alert."];
