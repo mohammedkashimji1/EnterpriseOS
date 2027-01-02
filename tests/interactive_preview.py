@@ -49,7 +49,11 @@ def check_demo(browser):
         ask("WHL-05", "900 pcs available")
         ask("What are sales tomorrow?", "can’t verify")
         ask("Which items have low stock?", "3 items")
-        click("Source · Products ↗")
+        # Previous SKU and stock answers can link to the same screen.
+        ask("Which items have low stock? And which deliveries are overdue?", "3 items")
+        response = chat.locator(".reply").last
+        expect(response.locator("section")).to_have_count(2)
+        response.get_by_role("button", name="Source · Products ↗", exact=True).click()
         expect(page.get_by_role("heading", name="Products", exact=True)).to_be_visible()
         field("Preview role").select_option(label="Salesperson")
         click("Ask AI")

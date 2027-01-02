@@ -107,3 +107,31 @@ test("business wording preserves qualifiers and separates invoice types",async()
   assert.match(text(await advise(s,"How do I import my database?")),/Upload catalogue/);
   assert.match(text(await advise(s,"Which products are out of stock?")),/0 items/);
 });
+
+test("two read-only questions show independent sources and respect role limits",async()=>{
+  const s=data();
+  const question="Which items have low stock? And which deliveries are overdue?";
+  const reply=await advise(s,question);
+  assert.deepEqual(reply.sections.map(a=>a.source),["Products","Deliveries"]);
+  assert.match(text(reply.sections[0]),/SHF-04/);
+  assert.match(text(reply.sections[1]),/PO-1041/);
+  const limited=await advise({...s,deliveries:null},question);
+  assert.equal(limited.sections,undefined);
+  assert.doesNotMatch(JSON.stringify(limited),/PO-1041|Orbit/);
+});
+
+test("on-device routing only suggests permitted reports and never runs them",async()=>{
+  let calls=0;
+  const s={...data(),report:async()=>{calls++;}};
+  const choices={topic:"What is our profit or loss?",second:"Which items have low stock?"};
+  const model={availability:async()=>"available",create:async()=>({
+    prompt:async()=>JSON.stringify(choices),destroy(){}
+  })};
+  const ask=()=>advise(s,"How are our margins looking alongside shortages?",null,"2026-12",model);
+  assert.deepEqual((await ask()).next,Object.values(choices));
+  choices.second="arbitrary output";
+  assert.doesNotMatch(JSON.stringify(await ask()),/arbitrary output/);
+  s.report=null;
+  assert.doesNotMatch(JSON.stringify(await ask()),/profit or loss/);
+  assert.equal(calls,0);
+});
