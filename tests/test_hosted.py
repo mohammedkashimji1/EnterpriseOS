@@ -62,6 +62,19 @@ class PrivateStore:
 
 
 class Configuration(unittest.TestCase):
+    def test_python_deployment_manifest(self):
+        import tomllib
+
+        with Path("pyproject.toml").open("rb") as source:
+            project = tomllib.load(source)["project"]
+        expected = [line.strip() for line in Path("requirements.txt").read_text().splitlines()
+                    if line.strip() and not line.startswith("#")]
+        self.assertEqual(project["dependencies"], expected)
+        self.assertTrue(any(dep.startswith("fastapi==") for dep in expected))
+        self.assertEqual(project["version"], json.loads(Path("web/package.json").read_text())["version"])
+        self.assertEqual(Path(".python-version").read_text().strip(), "3.13")
+        self.assertEqual(project["requires-python"], ">=3.13,<3.14")
+
     def test_required_configuration_and_redaction(self):
         env = environment()
         for key, value in [

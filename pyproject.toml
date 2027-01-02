@@ -1,3 +1,22 @@
+[project]
+name = "enterpriseos"
+version = "1.1.0"
+requires-python = ">=3.13,<3.14"
+# Keep the managed Python build and the Windows installer in sync.
+dependencies = [
+    "fastapi==0.142.2",
+    "uvicorn==0.54.0",
+    "SQLAlchemy==2.0.41",
+    "pydantic==2.13.5",
+    "httpx2==2.18.1",
+    "cryptography>=45.0.4,<53",
+    "psycopg[binary]>=3.2,<4 ; sys_platform == \"linux\"",
+    "vercel-blob==0.5.0 ; sys_platform == \"linux\"",
+]
+
+[tool.uv]
+package = false
+
 [tool.ruff]
 target-version = "py313"
 line-length = 88
