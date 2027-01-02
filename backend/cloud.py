@@ -5,6 +5,7 @@ import re
 import secrets
 from dataclasses import dataclass, field
 
+import certifi
 from fastapi import HTTPException, Request
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -25,7 +26,7 @@ def postgres_url(raw):
         )
         if valid:
             return url.set(drivername="postgresql+psycopg").update_query_dict({
-                "sslmode": "verify-full", "sslrootcert": "system", "connect_timeout": "10"
+                "sslmode": "verify-full", "sslrootcert": certifi.where(), "connect_timeout": "10"
             })
     except (ArgumentError, ValueError, TypeError):
         # Never propagate a driver parser error containing the supplied URL.

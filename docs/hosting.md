@@ -13,7 +13,7 @@ Use a personal, non-commercial Vercel Hobby project and a Neon Free database. Ch
 
 | Variable | Value |
 | --- | --- |
-| `DATABASE_URL` | Neon connection URI for the dedicated database. The server selects psycopg, requires host verification with the system trust store and disables named prepared statements for the pooler. |
+| `DATABASE_URL` | Neon connection URI for the dedicated database. The server selects psycopg, requires host verification with the certifi CA bundle and disables named prepared statements for the pooler. |
 | `ENTERPRISEOS_HOST` | Exact lowercase production hostname without scheme, port, wildcard or path. Defaults to `VERCEL_PROJECT_PRODUCTION_URL` when available. Use the same address for login and scheduled requests. |
 | `ENTERPRISEOS_SETUP_KEY` | One random URL-safe value of 32 to 80 characters for the first owner. Keep it in a password manager. It cannot create a second owner after registration. |
 | `CRON_SECRET` | A different random URL-safe value of 32 to 80 characters. Vercel sends it as a bearer credential to the daily job. |

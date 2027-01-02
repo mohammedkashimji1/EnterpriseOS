@@ -90,6 +90,11 @@ class Configuration(unittest.TestCase):
         settings = Hosted.read(env)
         self.assertEqual(settings.database.drivername, "postgresql+psycopg")
         self.assertEqual(settings.database.query["sslmode"], "verify-full")
+        import ssl
+
+        roots = settings.database.query["sslrootcert"]
+        self.assertTrue(Path(roots).is_file())
+        self.assertTrue(ssl.create_default_context(cafile=roots).get_ca_certs())
         for key in ("CRON_SECRET", "DATABASE_URL", "ENTERPRISEOS_SETUP_KEY"):
             self.assertNotIn(env[key], repr(settings))
         with patch.dict(os.environ, {**env, "VERCEL_ENV": "preview"}):
