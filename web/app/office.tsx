@@ -1467,6 +1467,7 @@ function Profit({ data, reload }: Props) {
   );
 }
 type Snapshot = {
+  hosted?: boolean;
   enabled: boolean;
   error: boolean;
   files: { name: string; size: number }[];
@@ -1503,11 +1504,15 @@ function Backups({ data, reload }: Props) {
       {feedback}
       <section className="panel padded split">
         <div>
-          <h2>{r.enabled ? "Encrypted daily snapshots" : "Test installation"}</h2>
+          <h2>{r.enabled ? "Encrypted daily snapshots" : r.hosted ? "Connect private storage" : "Test installation"}</h2>
           <p>
-            {r.enabled
-              ? "The app checks hourly while running. All companies are included."
-              : "Snapshots are disabled on this isolated instance."}
+            {r.hosted
+              ? r.enabled
+                ? "Private cloud storage keeps seven daily snapshots and up to five manual copies across all companies."
+                : "Connect a private Vercel Blob store and redeploy to enable daily snapshots."
+              : r.enabled
+                ? "The app checks hourly while running. All companies are included."
+                : "Snapshots are disabled on this isolated instance."}
           </p>
         </div>
         <button
@@ -1515,7 +1520,7 @@ function Backups({ data, reload }: Props) {
           disabled={!r.enabled}
           onClick={() =>
             show({
-              title: "Create local backup",
+              title: r.hosted ? "Create private cloud backup" : "Create local backup",
               path: "backups",
               submit: "Create snapshot",
               body: () => ({}),
@@ -1536,7 +1541,8 @@ function Backups({ data, reload }: Props) {
       {r.enabled && <SecretPanel backup />}
       {r.error && (
         <p role="alert">
-          Automatic backup failed. Check disk space and folder permissions.
+          {r.hosted ? "Unable to read private storage. Check the storage connection and deployment logs." :
+            "Automatic backup failed. Check disk space and folder permissions."}
         </p>
       )}
       <section className="panel padded stack">
@@ -1555,10 +1561,11 @@ function Backups({ data, reload }: Props) {
       </section>
       <section className="panel">
         <Table
-          head={["Local snapshot", "Size", "Action"]}
+          head={[r.hosted ? "Private snapshot" : "Local snapshot", "Size", "Action"]}
           empty={
             r.files.length
               ? ""
+              : r.error ? "Could not load snapshots." : !r.enabled ? "Storage is not configured."
               : "No snapshots yet. Use Back up now to create the first one."
           }
         >
@@ -1580,6 +1587,7 @@ function Backups({ data, reload }: Props) {
       {chosen && (
         <section className="panel padded stack">
           <h2>Recover a separate copy</h2>
+          {r.hosted && <p>Download {chosen} and its matching .sha256 file from your private Vercel Blob store. Keep their original names and put both in .runtime/backups on a trusted local installation.</p>}
           <p>
             From the project folder, run this command in PowerShell. It verifies
             the checksum and database before creating a new copy in
@@ -1593,8 +1601,9 @@ function Backups({ data, reload }: Props) {
         </section>
       )}
       <small>
-        Snapshots and checksums are in .runtime/backups. Keep both files
-        together. Earlier SQLite snapshots stay unencrypted. Keep a protected copy off the device.
+        {r.hosted
+          ? "Keep the backup key separately. Download verified copies to independent storage before removing the database or store."
+          : "Snapshots and checksums are in .runtime/backups. Keep both files together. Earlier SQLite snapshots stay unencrypted. Keep a protected copy off the device."}
       </small>
     </div>
   );

@@ -130,7 +130,7 @@ def inspect_copy(path, legacy=False):
         if c.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Inconsistent references.")
         version = c.execute("SELECT MAX(version) FROM migrations").fetchone()[0]
-        if version not in ((6,) if legacy else (9, 10, 11, len(MIGRATIONS))):
+        if version not in ((6,) if legacy else (9, 10, 11, 12, len(MIGRATIONS))):
             raise ValueError("Use the matching EnterpriseOS version to restore.")
         if not c.execute(
             "SELECT 1 FROM membership WHERE role='owner' AND active=1"
@@ -314,6 +314,15 @@ def verify_snapshot(folder, tag, name, key, company):
                 )
 
 
+def inventory(api):
+    if api.state.archive:
+        from .archive import operation
+        return operation(api.state.archive.files, api.state.db)
+    folder = api.state.backup_folder
+    files = snapshots(folder, database_tag(api.state.db)) if folder else []
+    return [dict(name=p.name, size=p.stat().st_size) for p in files]
+
+
 def install(api):
     @api.post("/api/backups/verify", tags=["Recovery"])
     def verify(doc: SnapshotCheck, request: Request):
@@ -322,10 +331,13 @@ def install(api):
             if doc.company != user["org"]:
                 raise Conflict("Company changed. Refresh before verifying this snapshot.")
             folder = api.state.backup_folder
-            if not folder:
-                raise Conflict("Backups are disabled for this test instance.")
+            if not folder and not api.state.archive:
+                raise Conflict("Backup storage is not configured.")
             key = s.conn.exec_driver_sql("SELECT encoded FROM backup_key WHERE singleton=1").scalar_one()
         try:
+            if api.state.archive:
+                from .archive import operation
+                return operation(api.state.archive.verify, api.state.db, doc.name, key, doc.company)
             return verify_snapshot(folder, database_tag(api.state.db), doc.name, key, doc.company)
         except Conflict:
             raise
@@ -339,25 +351,29 @@ def install(api):
     def status(request: Request):
         with access.authorized(request, "backup"):
             folder = api.state.backup_folder
-            files = snapshots(folder, database_tag(api.state.db)) if folder else []
-            return dict(
-                enabled=bool(folder),
-                error=api.state.backup_error,
-                files=[dict(name=p.name, size=p.stat().st_size) for p in files],
-            )
+        try:
+            files, error = inventory(api), api.state.backup_error
+        except OSError:
+            files, error = [], True
+        return dict(
+            enabled=bool(folder or api.state.archive), error=error, files=files,
+            hosted=api.state.hosted,
+        )
 
     @api.post("/api/backups", status_code=201)
     def backup(doc: Confirm, request: Request):
         with access.authorized(request, "backup"):
             folder = api.state.backup_folder
-            if not folder:
-                raise Conflict("Backups are disabled for this test instance.")
-            try:
+            if not folder and not api.state.archive:
+                raise Conflict("Backup storage is not configured.")
+        try:
+            if api.state.archive:
+                from .archive import operation
+                name = operation(api.state.archive.save, api.state.db, True)
+            else:
                 name = capture(api.state.db, folder, True)
-            except (OSError, ValueError, sqlite3.Error, SQLAlchemyError) as exc:
-                raise Conflict(
-                    "Backup failed. Check disk space and local permissions."
-                ) from exc
+        except (OSError, ValueError, sqlite3.Error, SQLAlchemyError) as exc:
+            raise Conflict("Backup failed. Check storage capacity and permissions.") from exc
         return {"name": name}
 
 

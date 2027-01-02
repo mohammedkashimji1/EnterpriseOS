@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "buildCommand": "npm --prefix web ci --no-fund --no-audit && npm --prefix web run check && npm --prefix web run build",
+  "functions": {
+    "index.py": {
+      "maxDuration": 120,
+      "includeFiles": "web/out/**",
+      "excludeFiles": "{tests/**,docs/**,web/node_modules/**,web/.next/**,.runtime/**,data/**,.venv/**}"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/backup",
+      "schedule": "15 20 * * *"
+    }
+  ]
+}

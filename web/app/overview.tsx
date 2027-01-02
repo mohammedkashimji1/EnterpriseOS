@@ -9,6 +9,7 @@ type CompanyCheck = {
   seller: boolean;
   team: { activated: number; pending: number; expired: number };
   recovery_expires: number | null;
+  hosted?: boolean;
   backup_enabled: boolean;
   backup_error: boolean;
   backup_day: string | null;
@@ -47,8 +48,8 @@ function SetupReview({data, go}: {data: Workspace; go: (i: number) => void}) {
     ["Owner recovery", recovery_expires ?
       "Code expires " + day(new Date(recovery_expires * 1000).toISOString()) : "Generate a recovery code in Workspace",
       !!recovery_expires, 7],
-    ["Daily backup", !report.backup_enabled ? "Disabled on this test installation" :
-      report.backup_error ? "Check the backup folder and available space" :
+    ["Daily backup", !report.backup_enabled ? (report.hosted ? "Connect private backup storage" : "Disabled on this test installation") :
+      report.backup_error ? "Check backup storage and available space" :
       saved ? "Installation snapshot · " + saved + " · Verify company coverage" : "Create your first encrypted snapshot",
       backupToday, 20],
   ];

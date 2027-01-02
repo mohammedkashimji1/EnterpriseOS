@@ -75,14 +75,22 @@ MIGRATIONS = [
     FULFILMENT,
     DELIVERIES,
     DAMAGE,
+    ["""CREATE TABLE auth_windows (
+        bucket VARCHAR(64) PRIMARY KEY, expires BIGINT NOT NULL, attempts INTEGER NOT NULL
+    )"""],
 ]
 
 
-def engine_for(url=None):
+def engine_for(url=None, *, hosted=False):
     if url is None:
         DEFAULT_DB.parent.mkdir(parents=True, exist_ok=True)
         url = f"sqlite:///{DEFAULT_DB.as_posix()}"
-    engine = create_engine(url, pool_pre_ping=True)
+    options = {}
+    if hosted and str(url).startswith("postgresql"):
+        # Small per-instance pools and no named prepared statements on pooled Neon.
+        options = dict(pool_size=3, max_overflow=2, pool_timeout=8,
+                       connect_args={"prepare_threshold": None}, hide_parameters=True)
+    engine = create_engine(url, pool_pre_ping=True, **options)
     if engine.dialect.name == "sqlite":
 
         @event.listens_for(engine, "connect")

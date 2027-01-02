@@ -1,4 +1,6 @@
+import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from html import escape
 from json import dumps
@@ -7,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
@@ -45,10 +47,15 @@ from .demo import seed
 from .version import VERSION
 
 
-def make_app(url=None, demo=False, setup_key=None):
+def make_app(url=None, demo=False, setup_key=None, *, hosted=None):
+    if hosted:
+        if demo or url is not None or setup_key is not None:
+            raise ValueError("Use only the hosted settings.")
+        url, setup_key = hosted.database, hosted.setup
+
     @asynccontextmanager
     async def lifespan(app):
-        engine = engine_for(url)
+        engine = engine_for(url, hosted=bool(hosted))
         app.state.db = engine
         try:
             migrate(engine)
@@ -66,27 +73,56 @@ def make_app(url=None, demo=False, setup_key=None):
     api = FastAPI(
         title="EnterpriseOS",
         version=VERSION,
-        description="Local session cookie required for company records. All monetary values are integer paise. Mutations accept JSON.",
+        description="Session cookie required for company records. All monetary values are integer paise. Mutations accept JSON.",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
     )
-    api.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
-    )
+    api.state.hosted = bool(hosted)
+    api.state.archive = None
+    hosts = [hosted.host] if hosted else ["127.0.0.1", "localhost", "testserver"]
+    api.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts, www_redirect=False)
+    if hosted:
+        hosted.install(api)
+
+    @api.exception_handler(SQLAlchemyError)
+    async def unavailable(request, exc):
+        logging.getLogger("uvicorn.error").error("Database request failed (%s)", type(exc).__name__)
+        return JSONResponse({"detail": "Database unavailable. Please retry."}, 503)
 
     @api.middleware("http")
     async def same_origin(request: Request, call_next):
+        started = time.monotonic()
+        if hosted:
+            if request.headers.get("host") != hosted.host:
+                return JSONResponse({"detail": "Invalid host."}, 400)
+            if request.url.path in ("/api/docs", "/openapi.json", "/preview.html"):
+                return JSONResponse({"detail": "Not found."}, 404)
         if request.method not in ("GET", "HEAD"):
             origin = request.headers.get("origin")
-            if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
-                return JSONResponse({"detail": "Local requests only."}, 403)
+            expected = f"https://{hosted.host}" if hosted else f"{request.url.scheme}://{request.url.netloc}"
+            if (hosted or origin) and origin != expected:
+                return JSONResponse({"detail": "Same-origin requests only."}, 403)
+            if hosted:
+                length = request.headers.get("content-length", "")
+                if not length.isdigit() or len(length) > 8 or int(length) > 4_400_000:
+                    return JSONResponse({"detail": "Send a JSON body up to 4.4 MB."}, 413)
             if (
                 request.headers.get("content-type", "").split(";")[0]
                 != "application/json"
             ):
                 return JSONResponse({"detail": "Send JSON."}, 415)
         response = await call_next(request)
+        if hosted:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            elapsed = round((time.monotonic() - started) * 1000)
+            if response.status_code >= 500 or elapsed >= 2000:
+                route = getattr(request.scope.get("route"), "path", "unknown")
+                logging.getLogger("uvicorn.error").warning(
+                    "EnterpriseOS %s %s status=%s ms=%s",
+                    request.method, route, response.status_code, elapsed,
+                )
         if request.url.path.startswith("/api/") or request.url.path in ("/", "/index.html"):
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Frame-Options"] = "DENY"
@@ -219,16 +255,17 @@ def make_app(url=None, demo=False, setup_key=None):
                 s, "SELECT 1 FROM org_contacts WHERE org=:org AND kind='Company'"
             ).first()
             folder = api.state.backup_folder
+            archive = api.state.archive
             error = api.state.backup_error
             try:
-                files = recovery.snapshots(folder, recovery.database_tag(api.state.db)) if folder else []
-                latest = next((p for p in files if p.suffix == ".eos"), None)
-                last_backup = latest.name.split("-")[1] if latest else None
+                files = recovery.inventory(api)
+                latest = next((f["name"] for f in files if f["name"].endswith(".eos")), None)
+                last_backup = latest.split("-")[1] if latest else None
             except OSError:
                 error, last_backup = True, None
             return dict(
                 products=products, seller=bool(seller), team=dict(team),
-                recovery_expires=expires, backup_enabled=bool(folder),
+                recovery_expires=expires, backup_enabled=bool(folder or archive), hosted=bool(hosted),
                 backup_error=error, backup_day=last_backup,
             )
 

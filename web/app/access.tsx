@@ -45,7 +45,7 @@ const getFields = (form: HTMLFormElement) =>
   Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
 const message = (err: unknown) =>
   err instanceof Error ? err.message : "Something went wrong.";
-type Session = { setup: boolean; user: User | null };
+type Session = { hosted?: boolean; setup: boolean; user: User | null };
 export function Gate({ children }: { children: (user: User) => ReactNode }) {
   const [session, set] = useState<Session>(),
     [error, fail] = useState(""),
@@ -65,7 +65,7 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
   }, []);
   useEffect(() => {
     const hash = new URLSearchParams(location.hash.slice(1));
-    if (hash.has("setup")) {
+    if (hash.has("setup") && ["127.0.0.1", "localhost"].includes(location.hostname)) {
       setKey(hash.get("setup") || "");
       history.replaceState(null, "", location.pathname);
     }
@@ -214,8 +214,9 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
                 />
                 {setup && (
                   <small>
-                    Open Start-EnterpriseOS.cmd to fill this automatically, or
-                    use the code in .runtime/owner-setup.txt.
+                    {session.hosted
+                      ? "Enter the private setup code configured for this deployment."
+                      : "Open Start-EnterpriseOS.cmd to fill this automatically, or use the code in .runtime/owner-setup.txt."}
                   </small>
                 )}
               </label>
@@ -266,7 +267,7 @@ export function Gate({ children }: { children: (user: User) => ReactNode }) {
         </section>
         <small className="privacy">
           <LockKeyhole />
-          Local workspace · No external sign-in
+          {session.hosted ? "Hosted workspace · Private sign-in" : "Local workspace · No external sign-in"}
         </small>
       </div>
     </main>

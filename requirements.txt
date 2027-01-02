@@ -4,3 +4,6 @@ SQLAlchemy==2.0.41
 pydantic==2.13.5
 httpx2==2.18.1
 cryptography>=45.0.4,<53
+# Vercel's Python runtime installs this manifest on Linux.
+psycopg[binary]>=3.2,<4 ; sys_platform == "linux"
+vercel-blob==0.5.0 ; sys_platform == "linux"

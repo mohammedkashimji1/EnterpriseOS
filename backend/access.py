@@ -198,7 +198,7 @@ def issue(c, req, response, login, org):
         token,
         httponly=True,
         samesite="strict",
-        secure=req.url.scheme == "https",
+        secure=req.app.state.hosted or req.url.scheme == "https",
         max_age=28800,
         path="/api",
     )
@@ -287,8 +287,29 @@ def install(api):
     failures = defaultdict(deque)
     guard = Lock()
 
-    def limit(login):
+    def limit(login, *, public=False):
+        if public and api.state.hosted:
+            # Count before authentication in a separate committed transaction.
+            # A failed password check rolls back its own transaction.
+            timestamp = clock()
+            with transaction(api.state.db, write=True) as c:
+                sql(c, "DELETE FROM auth_windows WHERE expires<=:ts", ts=timestamp)
+                for name, maximum in (("*", 50), (login, 8)):
+                    attempts = sql(
+                        c, """INSERT INTO auth_windows(bucket,expires,attempts)
+                              VALUES(:bucket,:expires,1)
+                              ON CONFLICT(bucket) DO UPDATE
+                              SET attempts=auth_windows.attempts+1
+                              RETURNING attempts""",
+                        bucket=digest(name), expires=timestamp+60,
+                    ).scalar_one()
+                    if attempts > maximum:
+                        raise HTTPException(429, "Too many attempts. Try again in a minute.",
+                                            headers={"Retry-After": "60"})
+            return
         with guard:
+            for stale in [k for k, q in failures.items() if not q or q[-1] < clock() - 60]:
+                del failures[stale]
             for name in ["*", login]:
                 q = failures[name]
                 while q and q[0] < clock() - 60:
@@ -307,18 +328,22 @@ def install(api):
     def session(req: Request):
         with transaction(api.state.db) as c:
             if unclaimed(c):
+                if api.state.hosted:
+                    return {"setup": True, "user": None, "hosted": True}
                 return {"setup": True, "user": None, "challenge": api.state.setup}
             try:
                 user = current(c, req)
             except HTTPException as exc:
                 if exc.status_code == 401:
+                    if api.state.hosted:
+                        return {"setup": False, "user": None, "hosted": True}
                     return {"setup": False, "user": None}
                 raise
             return {"setup": False, "user": session_info(c, user)}
 
     @api.post("/api/auth/register", status_code=201)
     def register(doc: Registration, req: Request, response: Response):
-        limit(doc.login)
+        limit(doc.login, public=True)
         with transaction(api.state.db, write=True) as c:
             if c.dialect.name == "postgresql":
                 sql(c, "SELECT pg_advisory_xact_lock(7152029)")
@@ -328,7 +353,7 @@ def install(api):
                 )
             if not secrets.compare_digest(digest(doc.code), api.state.setup or ""):
                 raise HTTPException(
-                    403, "Use the owner setup code from the local launcher."
+                    403, "Invalid owner setup code." if api.state.hosted else "Use the owner setup code from the local launcher."
                 )
             sql(
                 c,
@@ -353,7 +378,7 @@ def install(api):
 
     @api.post("/api/auth/login")
     def login(doc: SignIn, req: Request, response: Response):
-        limit(doc.login)
+        limit(doc.login, public=True)
         with transaction(api.state.db, write=True) as c:
             row = sql(
                 c,
@@ -369,8 +394,9 @@ def install(api):
                     401,
                     "Check your username, password and role or contact your administrator.",
                 )
-            with guard:
-                failures.pop(doc.login, None)
+            if api.state.hosted:
+                sql(c, "DELETE FROM auth_windows WHERE bucket=:bucket", bucket=digest(doc.login))
+            succeeded(doc.login)
             return issue(c, req, response, doc.login, row[1])
 
     @api.post("/api/auth/logout")
@@ -381,7 +407,7 @@ def install(api):
                 "DELETE FROM sessions WHERE token_hash=:token",
                 token=digest(req.cookies.get(COOKIE, "")),
             )
-        response.delete_cookie(COOKIE, path="/api")
+        response.delete_cookie(COOKIE, path="/api", secure=api.state.hosted, httponly=True, samesite="strict")
         return {"ok": True}
 
     @api.post("/api/auth/owner-code")
@@ -417,7 +443,7 @@ def install(api):
 
     @api.post("/api/auth/recover-owner")
     def recover_owner(doc: OwnerReset):
-        limit(doc.login)
+        limit(doc.login, public=True)
         with transaction(api.state.db, write=True) as c:
             # Consume the code in the same transaction as revoking every session.
             removed = sql(
@@ -598,7 +624,7 @@ def install(api):
 
     @api.post("/api/auth/activate")
     def activate(doc: Activation, req: Request, response: Response):
-        limit(doc.login)
+        limit(doc.login, public=True)
         with transaction(api.state.db, write=True) as c:
             org = sql(
                 c,
