@@ -99,12 +99,16 @@ class Configuration(unittest.TestCase):
     def test_hosted_entry_point_and_blob_contract(self):
         from importlib.util import find_spec
         from inspect import signature
+        from runpy import run_path
 
         manifest = json.loads(Path("vercel.json").read_text(encoding="utf-8"))
         self.assertIn("index.py", manifest["functions"])
         self.assertEqual(manifest["crons"][0]["path"], "/api/cron/backup")
         with patch.dict(os.environ, {**environment(), "VERCEL_ENV": "production"}):
-            app = application()
+            module = run_path("index.py")
+            app = module["app"]
+            self.assertIs(module["application"], app)
+            signature(app).bind({}, None, None)
             self.assertTrue(app.state.hosted)
             self.assertIn("/api/cron/backup", [getattr(r, "path", None) for r in app.routes])
         if find_spec("vercel"):

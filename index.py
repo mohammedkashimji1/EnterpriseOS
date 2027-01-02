@@ -1,4 +1,5 @@
 """Vercel entry point. The desktop launcher continues to use backend.app."""
-from backend.cloud import application
+from backend import cloud
 
-app = application()
+# Both auto-detected names must refer to the ASGI instance, never the factory.
+app = application = cloud.application()
