@@ -26,7 +26,7 @@ def main():
     ):
         shutil.copyfile(name, target / name)
     for relative in (
-        "docs/guide.md", "docs/lesson-01.md", "docs/index.html",
+        "docs/guide.md", "docs/hosting.md", "docs/lesson-01.md", "docs/index.html",
         "docs/samples/Furniture.csv", "docs/samples/LED-Lighting.csv",
         "web/public/enterpriseos-products.csv", "web/public/enterpriseos-delivery-history.csv",
     ):

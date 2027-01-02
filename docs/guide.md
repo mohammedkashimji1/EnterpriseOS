@@ -2,7 +2,7 @@
 
 [Project overview](../README.md) · [Interactive demo](https://enterpriseos-mk.vercel.app) · [Product samples](samples/)
 
-This guide covers version 1.0.0 of the single-computer application. Use the browser demo to try workflows with fictional records. Install the Windows application to save your own business data.
+This guide covers the Windows installation of EnterpriseOS 1.1.0. See [Hosting and recovery](hosting.md) for the optional PostgreSQL pilot. Use the browser demo to try workflows with fictional records. Install the Windows application to save your own business data.
 
 ## Start the full app on Windows
 
@@ -165,7 +165,7 @@ Use the **Source** button under a response to inspect the corresponding screen. 
 
 The assistant cannot alter stock, approve invoices, pay staff or contact anyone. Its suggestions are prompts to review records. It cannot answer arbitrary external questions or guarantee future outcomes. A missing, ambiguous or unsupported query should prompt clarification. Check the matched record, period and permissions before relying on an answer.
 
-Questions are processed locally. A browser with an already available language model may use the typed question and a list of permitted topics to suggest a clearer question. The model receives no separate company records. Answers come from fixed calculations and workflow instructions. The full app refreshes the signed-in workspace and sends only predefined report questions and the period to its local reporting endpoint. The demo uses sample data in this tab. Conversations stay in memory and clear when you switch roles or companies, reload, sign out or clear the chat. Do not paste credentials into chat.
+You can ask two separate questions in one message, for example “Which items have low stock? And which deliveries are overdue?” Check each source separately. On a compatible browser, choose **Download on-device AI** to enable optional language matching. The download can be several gigabytes. The model uses your typed question and a list of permitted topics to suggest up to two questions for you to confirm. The model receives no separate company records. Answers come from fixed calculations and workflow instructions. The full app refreshes the signed-in workspace and sends only predefined report questions and the period to its authenticated reporting endpoint. The demo uses sample data in this tab. Conversations stay in memory and clear when you switch roles or companies, reload, sign out or clear the chat. Do not paste credentials into chat.
 
 ## Access and companies
 
@@ -297,7 +297,7 @@ The read-only GitHub Actions workflow runs on relevant pushes to `develop`. It c
 
 ## Operating limits and acceptance checks
 
-This edition is designed for one private computer. Different employees sign in on the same installation. A separate checkout has a separate database. Back up the original database before an upgrade. Validate against a copy of your records before relying on the system. The older HTML demonstration is independent and resets on refresh.
+The Windows launcher is designed for one private computer. Different employees sign in on the same installation. A separate checkout has a separate database. Back up the original database before an upgrade. Validate against a copy of your records before relying on the system. The older HTML demonstration is independent and resets on refresh.
 
 The app supports whole-unit quantities, up to 20 products per sales order, whole-order or per-dispatch invoicing, one final supplier invoice per purchase, and a two-account purchase journal. The planner checks material availability. Dispatch and billing are independent. Reconcile open orders, recorded costs, tax and payments before relying on monthly totals.
 
@@ -305,4 +305,4 @@ The app supports whole-unit quantities, up to 20 products per sales order, whole
 2. Review the permissions of each employee before handing over a login. Use **Employees → End sessions** when access should end immediately.
 3. Run a recovery drill with your separately saved key before depending on the first backup. Verify a few representative stock, sales and billing records in the separate copy.
 
-The full application supports local use on one computer. The public demo runs entirely in the browser with sample data. Multi-device deployment, government tax filing and payment processing are outside the scope of this release. Keep the local API on loopback.
+The public demo runs entirely in the browser with sample data. The [hosted pilot](hosting.md) supports employee access across devices. Government tax filing and payment processing are outside the scope of this release. Keep the local API on loopback.

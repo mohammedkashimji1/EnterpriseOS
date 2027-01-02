@@ -2,11 +2,21 @@
 
 [![EnterpriseOS checks](https://github.com/mohammedkashimji1/EnterpriseOS/actions/workflows/checks.yml/badge.svg?branch=develop)](https://github.com/mohammedkashimji1/EnterpriseOS/actions/workflows/checks.yml)
 
-**[Try the live demo](https://enterpriseos-mk.vercel.app)** · [Install on Windows](#run-the-full-app-on-windows) · [Operations guide](docs/guide.md) · [Sample catalogues](docs/samples/)
+**[Try the live demo](https://enterpriseos-mk.vercel.app)** · [Host a private workspace](docs/hosting.md) · [Install on Windows](#run-the-full-app-on-windows) · [Operations guide](docs/guide.md) · [Sample catalogues](docs/samples/)
 
 EnterpriseOS is a local-first enterprise resource planning (ERP) application for small manufacturers. It connects purchasing, inventory, production, sales, GST billing and payroll in one workspace. It was built by [Mohammed Kashimji](https://github.com/mohammedkashimji1).
 
 A factory with 950 casters can build 190 chairs if each chair needs five. What happens when a customer asks for 200? EnterpriseOS shows the shortage, tracks the missing delivery, updates build capacity and flags the supplier invoice until the quantities match. Sales and warehouse staff can then see which units are still available to promise.
+
+## Choose a workspace
+
+| Mode | Where records live | Access |
+| --- | --- | --- |
+| [Public demo](https://enterpriseos-mk.vercel.app) | Sample data in one browser tab | Anyone can switch roles. Reload to reset. |
+| [Windows app](#run-the-full-app-on-windows) | Local SQLite or PostgreSQL | Sign in on the installation computer. |
+| [Hosted pilot](docs/hosting.md) | Separate PostgreSQL database with optional encrypted backups to private Blob storage | An owner claims the deployment with a private setup code. Employees need invitations. |
+
+The hosted pilot has its own deployment. The public demo never accesses your company database. Start with fictional records and verify the restore procedure before depending on stored data.
 
 ## Try the live demo
 
@@ -40,7 +50,7 @@ The [standalone demo](docs/index.html) runs entirely in the browser. Its role sw
 - **Delivery dates** use recent median delays. The app recommends a planning allowance only after enough historical checks show that it improves date accuracy both overall and recently. Try 60 example orders or use the [delivery history template](web/public/enterpriseos-delivery-history.csv).
 - **Ask AI** opens a read-only chat from any workspace. Try “What should I do first?”, “Which items have low stock?” or “Can we build 200 chairs?” in Aero Works, then ask “What about 210?”. Use a SKU or order ID to check a specific record. Each report links to its source screen. The full app also offers a larger **Ask EnterpriseOS** view and permission-checked financial reports.
 
-The assistant matches English questions locally with TF-IDF and looks up records or documented steps. A compatible browser with an already available on-device language model can propose a question for you to confirm when matching fails. It cannot supply facts, execute actions or access the database. No cloud AI key is needed. This assistant can misunderstand wording and cannot verify general knowledge, predictions or arbitrary date ranges. Check source records before making decisions. [See examples and limits](docs/guide.md#ask-ai).
+The assistant matches English questions locally with TF-IDF and looks up records or documented steps. Ask two questions together, such as “Which items have low stock? And which deliveries are overdue?” Each answer links to its own source. On supported devices, an optional browser model can propose up to two permitted questions for confirmation. The model download starts only when you request it. It cannot supply facts, execute actions or access the database. No cloud AI key is needed. This assistant can misunderstand wording and cannot verify general knowledge, predictions or arbitrary date ranges. Check source records before making decisions. [See examples and limits](docs/guide.md#ask-ai).
 
 ## Employee roles
 
@@ -113,9 +123,9 @@ Continuous integration also runs the backend suite against a temporary PostgreSQ
 
 ## Data protection and operating limits
 
-- Keep the full application on one trusted computer. Leave its API bound to loopback. The hosted demo is a separate sample application.
+- Keep the desktop API bound to loopback. For the hosted pilot use the dedicated entry point and a separate database. Never expose the desktop launcher to the internet.
 - Keep databases, exports, recovery codes, backups and credentials out of source control. Use fictional data in issue reports. Test recovery in a separate folder before relying on a backup.
-- Stock uses whole units. The purchase journal records inventory and accounts payable. Payments and tax records are tracked locally. Bank transfers and government tax filing happen outside the application.
+- Stock uses whole units. The purchase journal records inventory and accounts payable. Payments and tax records are tracked in the selected workspace. Bank transfers and government tax filing happen outside the application.
 - Supplier estimates depend on historical records. Review recent accuracy before using them to plan deliveries.
 
 For the complete procedures, see [backup and recovery](docs/guide.md#back-up-and-recover), [purchase matching](docs/guide.md#try-a-purchase-from-receipt-to-journal), [production orders](docs/guide.md#make-a-production-order) and [returns and credits](docs/guide.md#credit-a-customer-return).

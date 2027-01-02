@@ -1,21 +1,30 @@
 """Hosted contracts using disposable databases, HTTPS test clients and a private store double."""
 
+import json
 import os
+import time
 import secrets
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from statistics import median
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
+from sqlalchemy import inspect
+from sqlalchemy.engine import make_url
+
+from backend import db, recovery
 from backend.app import make_app
 from backend.archive import Archive
 from backend.cloud import Hosted, application
 from backend.db import transaction
+from backend.transfer import transfer
 from tests.test_api import OWNER, ApiCase
 
 HOST = "erp.example.org"
@@ -73,6 +82,24 @@ class Configuration(unittest.TestCase):
         with patch.dict(os.environ, {**env, "VERCEL_ENV": "preview"}):
             with self.assertRaises(RuntimeError):
                 application()
+
+    def test_hosted_entry_point_and_blob_contract(self):
+        from importlib.util import find_spec
+        from inspect import signature
+
+        manifest = json.loads(Path("vercel.json").read_text(encoding="utf-8"))
+        self.assertIn("index.py", manifest["functions"])
+        self.assertEqual(manifest["crons"][0]["path"], "/api/cron/backup")
+        with patch.dict(os.environ, {**environment(), "VERCEL_ENV": "production"}):
+            app = application()
+            self.assertTrue(app.state.hosted)
+            self.assertIn("/api/cron/backup", [getattr(r, "path", None) for r in app.routes])
+        if find_spec("vercel"):
+            client = Archive().blobs
+            signature(client.put_blob).bind("test", b"", access="private", add_random_suffix=False)
+            signature(client.get_blob).bind("test", access="private")
+            signature(client.query_blobs).bind(prefix="test")
+            signature(client.delete_blob).bind(["test"])
 
     def test_owner_claim_requires_the_deployment_code(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -168,11 +195,54 @@ class HostedTests(ApiCase):
             self.assertNotIn("provider data", response.text)
             self.assertEqual(self.client.get(endpoint, headers=headers).status_code, 503)
 
+    @unittest.skipUnless(os.getenv("ENTERPRISEOS_TEST_POSTGRES"), "Requires disposable PostgreSQL")
+    def test_migration_and_recovery_into_empty_postgres(self):
+        schema = "restore_" + uuid4().hex
+        source = self.server.state.db
+        target_url = make_url(os.environ["ENTERPRISEOS_TEST_POSTGRES"]).update_query_dict(
+            {"options": "-csearch_path=" + schema})
+        target = db.engine_for(target_url, hosted=True)
+        with transaction(source, True) as conn:
+            conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+            key = conn.exec_driver_sql("SELECT encoded FROM backup_key").scalar_one()
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                snapshot = Path(folder) / recovery.capture(source, folder, manual=True)
+                with self.assertRaises(ValueError):
+                    transfer(snapshot, "00" * 32, target)
+                self.assertEqual(inspect(target).get_table_names(), [])
+                with patch.object(recovery, "initialize_key", side_effect=ValueError("stop")):
+                    with self.assertRaisesRegex(ValueError, "stop"):
+                        transfer(snapshot, key, target)
+                self.assertEqual(inspect(target).get_table_names(), [])
+                counts = transfer(snapshot, key, target)
+                self.assertGreater(counts["org_orders"], 0)
+                with self.assertRaisesRegex(ValueError, "not empty"):
+                    transfer(snapshot, key, target)
+                with transaction(target) as conn:
+                    self.assertNotEqual(conn.exec_driver_sql("SELECT encoded FROM backup_key").scalar_one(), key)
+                    self.assertFalse(conn.exec_driver_sql("SELECT 1 FROM sessions").first())
+                with TestClient(make_app(hosted=replace(self.settings, database=target_url)),
+                                base_url=ORIGIN) as copied:
+                    self.assertEqual(copied.post("/api/auth/login", json=OWNER,
+                                                  headers={"origin": ORIGIN}).status_code, 200)
+                    self.assertEqual(len(copied.get("/api/workspace").json()["orders"]),
+                                     counts["org_orders"])
+        finally:
+            target.dispose()
+            with transaction(source, True) as conn:
+                conn.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
+
     def test_concurrent_reader_sessions(self):
         self.login()
+        def read(_):
+            started = time.perf_counter()
+            actor = self.client.get("/api/workspace").json()["user"]["login"]
+            return actor, (time.perf_counter() - started) * 1000
+
         with ThreadPoolExecutor(max_workers=4) as workers:
-            def read(_):
-                return self.client.get("/api/workspace").json()["user"]["login"]
-            self.assertEqual(list(workers.map(read, range(12))), [OWNER["login"]] * 12)
-        with transaction(self.server.state.db) as conn:
-            self.assertTrue(conn.exec_driver_sql("SELECT 1").scalar())
+            results = list(workers.map(read, range(20)))
+        self.assertEqual([actor for actor, _ in results], [OWNER["login"]] * 20)
+        timings = sorted(t for _, t in results)
+        print(f"Workspace reads ({self.server.state.db.dialect.name}, 4 workers, 20 requests): "
+              f"median {median(timings):.1f} ms, p95 {timings[18]:.1f} ms")

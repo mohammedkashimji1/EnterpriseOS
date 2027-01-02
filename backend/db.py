@@ -86,7 +86,7 @@ def engine_for(url=None, *, hosted=False):
         DEFAULT_DB.parent.mkdir(parents=True, exist_ok=True)
         url = f"sqlite:///{DEFAULT_DB.as_posix()}"
     options = {}
-    if hosted and str(url).startswith("postgresql"):
+    if hosted and getattr(url, "drivername", "").startswith("postgresql"):
         # Small per-instance pools and no named prepared statements on pooled Neon.
         options = dict(pool_size=3, max_overflow=2, pool_timeout=8,
                        connect_args={"prepare_threshold": None}, hide_parameters=True)
@@ -135,23 +135,28 @@ def migration_connection(engine):
 
 def migrate(engine):
     with migration_connection(engine) as conn:
-        if engine.dialect.name == "postgresql":
-            conn.exec_driver_sql("SELECT pg_advisory_xact_lock(7152026)")
-        conn.execute(
-            text("CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY)")
-        )
-        version = conn.execute(
-            text("SELECT COALESCE(MAX(version),0) FROM migrations")
-        ).scalar_one()
-        if version > len(MIGRATIONS):
-            raise RuntimeError("Database is newer than this app.")
-        for number, statements in enumerate(MIGRATIONS[version:], version + 1):
-            if number == 5:
-                roles = (
-                    SQLITE_ROLES if conn.dialect.name == "sqlite" else POSTGRES_ROLES
-                )
-                for statement in roles:
-                    conn.execute(text(statement))
-            for statement in statements:
+        apply_migrations(conn)
+
+
+def apply_migrations(conn):
+    """Caller owns the transaction, including imports into a new database."""
+    if conn.dialect.name == "postgresql":
+        conn.exec_driver_sql("SELECT pg_advisory_xact_lock(7152026)")
+    conn.execute(
+        text("CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY)")
+    )
+    version = conn.execute(
+        text("SELECT COALESCE(MAX(version),0) FROM migrations")
+    ).scalar_one()
+    if version > len(MIGRATIONS):
+        raise RuntimeError("Database is newer than this app.")
+    for number, statements in enumerate(MIGRATIONS[version:], version + 1):
+        if number == 5:
+            roles = (
+                SQLITE_ROLES if conn.dialect.name == "sqlite" else POSTGRES_ROLES
+            )
+            for statement in roles:
                 conn.execute(text(statement))
-            conn.execute(text("INSERT INTO migrations VALUES (:n)"), {"n": number})
+        for statement in statements:
+            conn.execute(text(statement))
+        conn.execute(text("INSERT INTO migrations VALUES (:n)"), {"n": number})
